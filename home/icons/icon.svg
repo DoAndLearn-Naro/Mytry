@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <!-- 溫馨小宅 App Icon -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fdf6f0"/>
+      <stop offset="100%" stop-color="#f0e2d6"/>
+    </linearGradient>
+    <linearGradient id="roof" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#c9703f"/>
+      <stop offset="100%" stop-color="#a3512c"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+
+  <!-- 房屋 -->
+  <path d="M256 116 L404 236 H108 Z" fill="url(#roof)"/>
+  <rect x="140" y="232" width="232" height="164" rx="16" fill="#fff8f1" stroke="#a3512c" stroke-width="12"/>
+
+  <!-- 門 -->
+  <rect x="228" y="300" width="56" height="96" rx="10" fill="#8f4a2b"/>
+  <circle cx="272" cy="350" r="5" fill="#ffd54f"/>
+
+  <!-- 窗 -->
+  <rect x="166" y="262" width="52" height="52" rx="8" fill="#bfe3f7" stroke="#8f4a2b" stroke-width="8"/>
+  <rect x="294" y="262" width="52" height="52" rx="8" fill="#bfe3f7" stroke="#8f4a2b" stroke-width="8"/>
+
+  <!-- 太陽 -->
+  <circle cx="404" cy="112" r="30" fill="#ffb300"/>
+  <g stroke="#ffb300" stroke-width="9" stroke-linecap="round">
+    <line x1="404" y1="66" x2="404" y2="46"/>
+    <line x1="404" y1="178" x2="404" y2="158"/>
+    <line x1="358" y1="112" x2="338" y2="112"/>
+    <line x1="470" y1="112" x2="450" y2="112"/>
+  </g>
+
+  <!-- 心（健康關懷） -->
+  <path d="M96 396 c0-18 26-30 40-16 c14-14 40-2 40 16 c0 22-40 44-40 44 s-40-22-40-44z"
+        fill="#e57373" opacity="0.95"/>
+
+  <!-- 小草 -->
+  <path d="M150 396c0-16 8-28 18-32 -2 14-4 24-8 32z" fill="#4caf50"/>
+  <path d="M168 396c4-14 12-24 24-28 0 12-6 22-12 28z" fill="#66bb6a"/>
+</svg>

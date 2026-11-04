@@ -1,0 +1,1186 @@
+/* ==========================================================================
+   style.css — 溫馨小宅（長者日常任務與房間佈置 PWA）
+   --------------------------------------------------------------------------
+   設計原則（銀髮族友善 UX）：
+     · 所有可點擊元素最小觸控範圍 ≥ 56×56 px
+     · 內文基準字級 20px，標題 ≥ 26px
+     · 高對比度、溫暖柔和配色
+     · 一律「點擊選擇」，不使用 Drag & Drop
+   --------------------------------------------------------------------------
+   座標系統：
+     插槽統一以圖片「底部中心」為錨點
+       left: x%; top: y%; transform: translate(-50%, -100%);
+     尺寸統一以「房間寬度的百分比」表示（--w），
+     搭配 aspect-ratio（--ar）維持圖片比例，
+     因此整個房間與家具在任何螢幕上都等比例縮放。
+   ========================================================================== */
+
+/* ---------- 1. Design tokens ---------- */
+:root {
+  /* 溫暖柔和配色 */
+  --c-bg:          #f5f1ee;
+  --c-surface:     #fffdfb;
+  --c-surface-2:   #f0e9e4;
+  --c-ink:         #2f2a26;   /* 主文字，對 surface 對比 > 12:1 */
+  --c-ink-soft:    #5c524b;   /* 次要文字，對 surface 對比 > 7:1 */
+  --c-line:        #d9cec6;
+  --c-brand:       #b4653f;   /* 溫暖赤陶 */
+  --c-brand-dark:  #8f4a2b;
+  --c-accent:      #2f7a3d;   /* 健康綠 */
+  --c-warn:        #b3261e;   /* 錯誤／警示紅 */
+
+  /* 任務氣泡動畫色 */
+  --c-bubble:      #ffb300;
+  --c-bubble-dark: #e07d00;
+
+  --radius:        18px;
+  --radius-lg:     26px;
+  --radius-pill:   999px;
+
+  --shadow-1: 0 2px 8px rgba(60, 42, 32, 0.10);
+  --shadow-2: 0 10px 30px rgba(60, 42, 32, 0.18);
+  --shadow-3: 0 18px 50px rgba(40, 28, 20, 0.28);
+
+  /* 觸控最小尺寸 */
+  --tap-min: 56px;
+
+  --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC",
+          system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+/* ---------- 2. Reset & base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  font-size: 20px;                 /* 基準字級 ≥ 20px */
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font);
+  font-size: 1rem;                  /* 20px */
+  line-height: 1.6;
+  color: var(--c-ink);
+  background: var(--c-bg);
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overscroll-behavior-y: contain;
+}
+
+button, input, label { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; }
+h1, h2, h3 { margin: 0; font-weight: 800; line-height: 1.3; }
+
+/* 統一 focus 樣式：清楚可見的高對比外框 */
+:focus-visible {
+  outline: 4px solid var(--c-brand-dark);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* 使用者偏好：減少動態 */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ---------- 3. 開機 / 載入畫面 ---------- */
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  display: grid;
+  place-items: center;
+  background: var(--c-bg);
+  transition: opacity 0.35s ease, visibility 0.35s;
+}
+.boot.is-hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+.boot__card { text-align: center; padding: 24px; }
+.boot__icon { font-size: 4rem; line-height: 1; animation: boot-bounce 1.4s ease-in-out infinite; }
+.boot__title { font-size: 1.6rem; font-weight: 800; margin: 12px 0 4px; }
+.boot__text { font-size: 1rem; color: var(--c-ink-soft); margin: 0; }
+
+@keyframes boot-bounce {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-14px); }
+}
+
+/* ---------- 4. 頂部狀態列 ---------- */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--c-surface);
+  border-bottom: 2px solid var(--c-line);
+  padding: max(10px, env(safe-area-inset-top)) 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.topbar__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.topbar__brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.topbar__logo { font-size: 2rem; line-height: 1; }
+.topbar__brandtext { display: flex; flex-direction: column; min-width: 0; }
+
+.topbar__appname {
+  font-size: 1.3rem;               /* 26px 標題 */
+  font-weight: 800;
+  color: var(--c-brand-dark);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar__level { font-size: 1rem; color: var(--c-ink-soft); }
+
+/* 頂部 icon 按鈕 */
+.iconbtn {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  border: 2px solid var(--c-line);
+  background: var(--c-surface-2);
+  border-radius: var(--radius);
+  font-size: 1.4rem;
+  display: grid;
+  place-items: center;
+  flex: none;
+  transition: transform 0.12s ease, background 0.2s ease;
+}
+.iconbtn:active { transform: scale(0.94); }
+
+/* 經驗條 */
+.xpbar { display: flex; flex-direction: column; gap: 6px; }
+.xpbar__track {
+  height: 18px;
+  background: var(--c-surface-2);
+  border: 2px solid var(--c-line);
+  border-radius: var(--radius-pill);
+  overflow: hidden;
+}
+.xpbar__fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #6ab04c, #2f7a3d);
+  border-radius: var(--radius-pill);
+  transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.xpbar__text {
+  display: flex;
+  justify-content: space-between;
+  font-size: 1rem;
+  color: var(--c-ink-soft);
+  font-weight: 700;
+}
+#exp-badge { color: var(--c-brand-dark); }
+
+/* 場景切換分頁（點擊選擇） */
+.sceneTabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+.sceneTabs::-webkit-scrollbar { height: 6px; }
+.sceneTabs::-webkit-scrollbar-thumb { background: var(--c-line); border-radius: 3px; }
+
+.sceneTab {
+  flex: none;
+  min-height: var(--tap-min);
+  padding: 8px 18px;
+  border: 2px solid var(--c-line);
+  background: var(--c-surface-2);
+  border-radius: var(--radius-pill);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--c-ink-soft);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: transform 0.12s ease;
+}
+.sceneTab:active { transform: scale(0.96); }
+.sceneTab.is-active {
+  background: var(--c-brand);
+  border-color: var(--c-brand-dark);
+  color: #fff;
+  box-shadow: var(--shadow-1);
+}
+.sceneTab.is-locked { opacity: 0.62; }
+.sceneTab__lock { font-size: 0.95rem; }
+
+/* ---------- 5. 主舞台與房間 ---------- */
+/* ---------- 5. 主舞台與房間 ---------- */
+.stage {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  align-items: center;            /* 房間水平置中 */
+}
+
+/* ==========================================================================
+   房間畫布（Room Canvas）
+   ──────────────────────────────────────────────────────────────────────────
+   設計重點：
+     · 鎖定固定長寬比 4:3 + 最大寬度 540px + 水平置中。
+       不論螢幕多大，��間都是「一張完整畫作」，整體等比例縮放。
+     · 家具插槽一律用「房間寬度的百分比」定位（--w），
+       搭配 aspect-ratio 保持圖片比例 → 家具與房間永遠同步縮放，
+       不會出現寬螢幕家具變形、冷卻標籤被切邊等問題。
+     · 房間以多層 CSS 畫出「立體房間角落」：
+         上半部 = 左牆 + 右牆（在中央交會，帶柔和陰影）
+         下半部 = 木地板（有縱向拼縫與前後明暗）
+         中間   = 立體踢腳板 Baseboard（深木色 + 投影）
+   ========================================================================== */
+.room {
+  position: relative;
+  width: 100%;
+  max-width: 540px;               /* 房間最大寬度 */
+  aspect-ratio: 4 / 3;            /* 鎖定長寬比 */
+  margin: 12px auto 10px;
+  border: 3px solid var(--c-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
+  overflow: hidden;                /* 超出邊界一律裁切，不會外溢 */
+  isolation: isolate;
+
+  /* 房間配色（可由 catalog.js 的 roomTheme 覆寫） */
+  --room-wall: #fdfbfb;
+  --room-wall-2: #f2ece7;
+  --room-floor: #c9a97a;
+  --room-plank: rgba(120, 88, 55, 0.16);
+  --room-trim: #b08355;
+  --room-trim-dark: #8a6039;
+  --room-shadow: rgba(74, 54, 38, 0.20);
+
+  /* ★ 把房間變成「尺寸容器」：
+       裡面的家具就能用 cqw（容器寬度的 1%）算尺寸，
+       家具大小只跟房間有關，跟視窗大小完全無關 → 整體等比例縮放。 */
+  container-type: inline-size;
+  container-name: room;
+
+  background-color: var(--room-wall);
+  transition: background-color 0.4s ease;
+}
+
+/* 地板層：下半部的木地板 + 縱向拼縫 + 靠牆較暗的立體感 */
+.room::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;                       /* 牆 / 地 分界在 50% */
+  bottom: 0;
+  z-index: 0;
+  background-color: var(--room-floor);
+  background-image:
+    repeating-linear-gradient(90deg,
+      var(--room-plank) 0 2px,
+      rgba(0, 0, 0, 0) 2px 54px),
+    linear-gradient(to bottom,
+      rgba(74, 48, 26, 0.22) 0%,
+      rgba(74, 48, 26, 0.06) 22%,
+      rgba(255, 240, 220, 0.06) 100%);
+}
+
+/* 牆面層 + 牆角陰影：左右牆在中央交會 */
+.room::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background-image:
+    /* 角落柔和陰影（中央偏上）—— 左牆與右牆交會處 */
+    radial-gradient(ellipse 30% 62% at 50% 26%,
+      var(--room-shadow) 0%,
+      rgba(0, 0, 0, 0) 78%),
+    /* 牆角接縫的細暗線 */
+    linear-gradient(90deg,
+      rgba(0, 0, 0, 0) 48.6%,
+      rgba(74, 54, 38, 0.16) 49.7%,
+      rgba(74, 54, 38, 0.26) 50%,
+      rgba(74, 54, 38, 0.10) 50.4%,
+      rgba(0, 0, 0, 0) 51.4%),
+    /* 右牆略暗（假設光源在左） */
+    linear-gradient(270deg,
+      rgba(110, 84, 62, 0.16) 0%,
+      rgba(110, 84, 62, 0) 50%),
+    /* 左牆一點點亮光 */
+    linear-gradient(90deg,
+      rgba(255, 252, 246, 0.65) 0%,
+      rgba(255, 252, 246, 0) 46%);
+}
+
+/* 滿版材質層（壁紙 / 地板材質）—— 比角落陰影低，被陰影壓住 */
+.room__layers {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+/* 立體踢腳板 Baseboard：貼在牆 / 地交界線，帶上緣高光與下緣投影 */
+.room__trim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: clamp(12px, 3.8%, 22px);   /* 至少 12px 高的深木色飾條 */
+  transform: translateY(-100%);
+  z-index: 3;
+  pointer-events: none;
+  background:
+    /* 上緣高光（踢腳板頂端的凸起） */
+    linear-gradient(to bottom,
+      rgba(255, 245, 230, 0.55) 0%,
+      rgba(255, 245, 230, 0.12) 30%,
+      rgba(255, 245, 230, 0) 55%),
+    /* 深木色主體 */
+    linear-gradient(to bottom,
+      var(--room-trim) 0%,
+      var(--room-trim-dark) 78%,
+      rgba(0, 0, 0, 0.25) 100%);
+  box-shadow:
+    /* 投在地板上的陰影 */
+    0 5px 10px rgba(52, 32, 16, 0.38),
+    /* 踢腳板自身的下緣暗線 */
+    inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+  border-radius: 2px 2px 0 0;
+}
+/* 踢腳板與牆面接縫處的一條細暗線，加強「牆浮在地板上」的立體感 */
+.room__trim::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 3px;
+  background: rgba(70, 48, 28, 0.28);
+}
+
+/* 家具層：永遠在最上面 */
+.room__slots { position: absolute; inset: 0; z-index: 4; }
+
+/* 插槽本體 —— 統一底部中心錨點
+   ─────────────────────────────────────────────────────────────
+   這裡有兩個「尺寸」，刻意分開：
+     · 按鈕盒子（= 點擊熱區）：寬 = 房間寬度百分比，但有 min 56px 的下限，
+       確保長者一定按得到（就算螢幕很小）。
+     · 家具圖片：用 cqw（容器寬度單位）算，**永遠正比於房間**，
+       不受按鈕盒子被撐大影響 → 任何螢幕下家具比例都完全一致。 */
+.slot {
+  position: absolute;
+  left: var(--x);
+  top: var(--y);
+  z-index: var(--z, 1);
+  width: calc(var(--wn, 26) * 1%);   /* ← 房間寬度百分比 */
+  aspect-ratio: var(--ar, 0.75);   /* ← 圖片長寬比 */
+  height: auto;
+  min-width: var(--tap-min);       /* 保底觸控熱區 */
+  min-height: var(--tap-min);
+  transform: translate(-50%, -100%);
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: none;
+  line-height: 0;
+  display: flex;
+  align-items: flex-end;           /* 落地家具貼齊底部 → 接地 */
+  justify-content: center;
+  transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), filter 0.25s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.slot:active { transform: translate(-50%, -100%) scale(0.96); }
+
+/* 牆面層：改為中心錨點、圖片垂直置中 */
+.slot--wall { transform: translate(-50%, -50%); align-items: center; }
+.slot--wall:active { transform: translate(-50%, -50%) scale(0.96); }
+
+/* 滿版材質層（壁紙 / 地板）
+   ────────────────────────────────────────────
+   寬高用百分比（100% × 50%），只覆蓋牆面或地板其中一半，
+   交界線留給 .room__trim 畫踢腳板。 */
+.slot--fill {
+  pointer-events: none;           /* 背景層不吃點擊 */
+  aspect-ratio: auto;
+  min-width: 0;
+  min-height: 0;
+}
+.slot--fill.slot--wall {
+  top: 0 !important;
+  left: 0 !important;
+  width: 100% !important;
+  height: 50% !important;
+  transform: none;
+}
+.slot--fill.slot--wall:active { transform: none; }
+
+/* 地板層：底部對齊整個房間 */
+.slot--fill:not(.slot--wall) {
+  left: 0 !important;
+  top: 100% !important;
+  width: 100% !important;
+  height: 50% !important;
+  transform: translate(0, -100%);
+}
+.slot--fill:not(.slot--wall):active { transform: translate(0, -100%); }
+
+/* 家具圖片
+   ─────────────────────────────────────────────────────────────
+   ★ 用 cqw（container query unit，= 房間寬度的 1%）決定尺寸。
+     因為 .room 是 inline-size container，cqw 永遠等於「房間寬度的百分比」，
+     所以不管視窗怎麼縮放，家具與房間的比例都一模一樣。
+
+     這裡刻意「不」用 width:100%：
+       若圖片跟著被 min-width 撐大的按鈕盒子走，窄螢幕時家具會被「放大」，
+       比例就亂了。圖片自己算尺寸 → 視覺尺寸永遠正比於房間。 */
+.slot__img {
+  display: block;
+  position: relative;
+  z-index: 1;                       /* 蓋在接地陰影之上 */
+  width: 100%;                                  /* 不支援 cqw 時的退階 */
+  width: calc(var(--wn, 26) * 1cqw);             /* 相對於「房間」寬度 */
+  height: auto;
+  aspect-ratio: var(--ar, 0.75);
+  max-width: none;
+  max-height: none;
+  object-fit: contain;
+  object-position: bottom center;
+  user-select: none;
+  -webkit-user-drag: none;
+  pointer-events: none;             /* 點擊交給 .slot */
+}
+.slot--wall .slot__img { object-position: center; }
+
+/* 滿版材質層要「鋪滿」而不是留白，所以改用 cover */
+.slot--fill .slot__img {
+  width: 100%;
+  height: 100%;
+  aspect-ratio: auto;
+  object-fit: cover;
+  object-position: center;
+}
+
+/* ---- 接地陰影（Contact Shadow） ----
+   每件落地家具底部都有一個柔和橢圓陰影，讓家具「踩」在木地板上，
+   而不是浮在半空中。 */
+.slot__shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -2%;
+  transform: translateX(-50%);
+  width: calc(var(--wn, 26) * 1cqw);     /* 與家具等寬 */
+  min-width: 44%;
+  height: 15%;
+  border-radius: 50%;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center,
+    rgba(52, 28, 8, 0.46) 0%,
+    rgba(52, 28, 8, 0.24) 42%,
+    rgba(52, 28, 8, 0) 74%);
+}
+/* 鎖定中的家具是半透明的，陰影也要跟著收斂，不然看起來像浮在黑霧上 */
+.slot.is-locked .slot__shadow { opacity: 0.5; }
+
+/* ---- 未解鎖 / 選取中的外框 ----
+   外框貼在「圖片」上（用 cqw 算，與家具等寬），而不是貼在可能被撐大的
+   按鈕盒子上 → 畫面上看到的所有東西都嚴格正比於房間。
+
+   未解鎖時「不用」虛線框：家具圖本身已有大面積透明留白，
+   畫虛線框會變成一個跟家具對不上的大盒子，而且相鄰家具的框還會互相重疊，
+   畫面看起來很雜。
+   未解鎖改用「灰階 + 半透明 + 價格鎖頭標籤」表達，清楚又不雜亂。 */
+.slot__ring {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: calc(var(--wn, 26) * 1cqw);
+  aspect-ratio: var(--ar, 0.75);
+  z-index: 0;
+  pointer-events: none;
+  outline: 4px solid var(--c-bubble);
+  outline-offset: 4px;
+  border-radius: 50% / 14%;
+}
+.slot--wall .slot__ring {
+  bottom: auto;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+/* 未解鎖：圖片灰階 + 半透明（不用虛線框，避免畫面雜亂） */
+.slot.is-locked .slot__img {
+  filter: grayscale(1) opacity(0.5) contrast(0.9);
+}
+
+/* 選取中：橘色實線框 */
+.slot.is-selected .slot__ring {
+  animation: select-pulse 1.4s ease-in-out infinite;
+}
+.slot.is-selected .slot__img {
+  filter: drop-shadow(0 0 10px rgba(255, 179, 0, 0.75));
+}
+@keyframes select-pulse {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.45; }
+}
+
+/* 解鎖價格標：刻意做小，並往右下角「推出去」一點，
+   避免蓋住家具本體（尤其小件家具）。
+   位置依圖層分別處理：
+     · 落地家具 → 右下角外推（在地板上，不遮家具與接地陰影）
+     · 牆面裝飾 → 右上角外推（牆上空白處） */
+.slot__lockbadge {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  transform: translate(28%, 22%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  min-width: 30px;
+  height: 25px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  background: var(--c-brand);
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: var(--shadow-1);
+}
+.slot--wall .slot__lockbadge { bottom: auto; top: 0; transform: translate(28%, -22%); }
+
+/* 選取中的插槽（外框樣式已合併到 .slot__ring 上面） */
+
+/* 滿版背景層（壁紙／地板）不做解鎖處理 */
+.slot--fill .slot__ring,
+.slot--fill .slot__lockbadge { display: none; }
+.slot--fill.is-locked .slot__img { filter: grayscale(0.7) opacity(0.75); }
+
+/* ---- 任務氣泡（大圖示 + 呼吸動畫） ----
+   設計重點（銀髮友善）：
+     · 動畫用「縮放脈動」而不是上下飄移 —— 縮放不改變元素的中心點，
+       因此點擊熱區固定不動，長者不必追著移動的目標按。
+     · 外層 .bubble-wrap 固定不動，只讓 .bubble 內部脈動。
+     · 尊重 prefers-reduced-motion，完全靜止。 */
+.bubble-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  transform: translateX(-50%);
+  margin-bottom: 6px;
+  width: 64px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;           /* wrapper 不吃點擊，由 .bubble 吃 */
+  z-index: 5;
+}
+
+.bubble {
+  position: relative;
+  width: 64px;
+  height: 64px;                    /* ≥ 56px 觸控 */
+  border: 4px solid #fff;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #ffe082, var(--c-bubble));
+  box-shadow: 0 6px 18px rgba(224, 125, 0, 0.5);
+  display: grid;
+  place-items: center;
+  font-size: 1.9rem;
+  line-height: 1;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transform-origin: center center;
+  animation: bubble-pulse 1.8s ease-in-out infinite;
+}
+.bubble:hover { box-shadow: 0 6px 24px rgba(224, 125, 0, 0.8); animation-play-state: paused; }
+.bubble:active { animation-play-state: paused; transform: scale(0.9); }
+
+/* 尊重「減少動態」偏好：氣泡停止脈動（長者較容易捕捉目標） */
+@media (prefers-reduced-motion: reduce) {
+  .bubble { animation: none; }
+}
+
+@keyframes bubble-pulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.12); }
+}
+
+/* 氣泡上的紅點（提醒） */
+.bubble::after {
+  content: "";
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--c-warn);
+  border: 3px solid #fff;
+  animation: dot-blink 1.2s ease-in-out infinite;
+}
+@keyframes dot-blink {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.25; }
+}
+
+/* ---- 冷卻中的提示：視覺降噪 ----
+   冷卻中不再掛「巨大黑底白字」長文字（4 個家具一起冷卻時會把畫面塞滿），
+   只留一個小巧、半透明的 ⏳ 圖示。
+   完整剩餘時間改在「長者主動點擊該家具」後，顯示在下方的抽屜提示列。 */
+.slot__cooldown {
+  position: absolute;
+  right: -2px;
+  bottom: 4px;
+  z-index: 6;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(47, 42, 38, 0.34);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 14px;
+  line-height: 1;
+  pointer-events: none;             /* 不擋點擊，點擊交給家具本身 */
+}
+.slot--wall .slot__cooldown { bottom: auto; top: 4px; }
+
+/* ---------- 6. 底部家具抽屜（可收合） ---------- */
+.drawer {
+  width: 100%;
+  max-width: 540px;
+  /* margin-top:auto → 抽屜固定在畫面底部（像 App 的底部列），
+     收合時只留一行，房間畫布上方就會有舒服的留白 */
+  margin: auto auto 0;
+  background: var(--c-surface);
+  border-top: 3px solid var(--c-line);
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  box-shadow: 0 -6px 20px rgba(60, 42, 32, 0.10);
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  z-index: 30;
+}
+
+/* 抽屜標題列：左邊是「點擊收合」的把手，右邊是明確的「✕ 收起」大按鈕 */
+.drawer__bar {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  padding: 4px 8px;
+}
+
+.drawer__handle {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--tap-min);
+  border: none;
+  background: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 1.1rem;
+  font-weight: 800;
+  color: var(--c-brand-dark);
+  padding: 8px 12px;
+  border-radius: var(--radius);
+}
+.drawer__handleicon {
+  display: inline-block;
+  transition: transform 0.28s ease;
+}
+.drawer.is-open .drawer__handleicon { transform: rotate(180deg); }
+
+.drawer__close {
+  flex: none;
+  min-height: var(--tap-min);
+  min-width: var(--tap-min);
+  padding: 8px 18px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+  color: var(--c-ink-soft);
+  font-size: 1rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.drawer__close:active { transform: scale(0.96); }
+.drawer.is-open .drawer__close { background: var(--c-brand); border-color: var(--c-brand-dark); color: #fff; }
+
+.drawer__body {
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.35s ease, padding 0.3s ease;
+  padding: 0 12px;
+}
+.drawer.is-open .drawer__body {
+  max-height: min(46vh, 380px);
+  overflow-y: auto;
+  padding-bottom: 14px;
+}
+
+.drawer__hint {
+  font-size: 1rem;
+  color: var(--c-ink-soft);
+  padding: 4px 4px 10px;
+  border-bottom: 2px dashed var(--c-line);
+  margin-bottom: 12px;
+}
+
+/* 冷卻提示：點擊「冷卻中」的家具後，在這裡用大字顯示剩餘時間 */
+.drawer__notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 14px 16px;
+  border: 3px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+}
+.drawer__notice[hidden] { display: none; }
+.drawer__notice-icon { font-size: 1.8rem; line-height: 1; flex: none; }
+.drawer__notice-text { font-size: 1.15rem; font-weight: 800; line-height: 1.4; }
+.drawer__notice-sub { font-size: 0.95rem; font-weight: 600; color: var(--c-ink-soft); }
+
+.drawer__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 12px;
+}
+
+.vcard {
+  position: relative;
+  min-height: 96px;
+  border: 3px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface);
+  padding: 8px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  text-align: center;
+  transition: transform 0.14s ease, border-color 0.2s ease, background 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.vcard:active { transform: scale(0.96); }
+.vcard.is-equipped {
+  border-color: var(--c-accent);
+  background: #eef7ef;
+  box-shadow: inset 0 0 0 2px var(--c-accent);
+}
+.vcard.is-locked { opacity: 0.75; }
+.vcard.is-locked .vcard__img { filter: grayscale(1) opacity(0.4); }
+
+.vcard__img {
+  height: 56px;
+  width: 100%;
+  object-fit: contain;
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.vcard__name {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--c-ink);
+}
+.vcard__tag {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--c-brand);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1.2;
+}
+.vcard__tag--owned { background: var(--c-accent); }
+
+/* ---------- 7. 通用按鈕 ---------- */
+.btn {
+  min-height: var(--tap-min);
+  min-width: var(--tap-min);
+  padding: 12px 22px;
+  border: 3px solid transparent;
+  border-radius: var(--radius);
+  font-size: 1.05rem;
+  font-weight: 800;
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.12s ease, background 0.2s ease, box-shadow 0.2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn--xl { min-height: 68px; font-size: 1.25rem; padding: 16px 26px; }
+
+/* 任務視窗的「領取獎勵」按鈕吸在底部，長者不用捲動就能按 */
+#task-claim {
+  position: sticky;
+  bottom: -20px;             /* 抵消 modal__body 的下 padding */
+  margin-top: auto;
+  box-shadow: 0 -6px 16px rgba(255, 253, 251, 0.95), var(--shadow-1);
+}
+
+.btn--primary { background: var(--c-brand); color: #fff; box-shadow: var(--shadow-1); }
+.btn--primary:hover:not(:disabled) { background: var(--c-brand-dark); }
+
+.btn--reward { background: var(--c-accent); color: #fff; box-shadow: var(--shadow-1); }
+.btn--reward:hover:not(:disabled) { background: #256229; }
+
+.btn--ghost {
+  background: var(--c-surface-2);
+  color: var(--c-ink);
+  border-color: var(--c-line);
+}
+.btn--ghost:hover:not(:disabled) { background: var(--c-line); }
+
+/* ---------- 8. Modal ---------- */
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  padding-bottom: max(16px, env(safe-area-inset-bottom));
+}
+.modal[hidden] { display: none; }
+
+.modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(35, 25, 18, 0.62);
+  backdrop-filter: blur(2px);
+  animation: fade-in 0.2s ease;
+}
+@keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+.modal__panel {
+  position: relative;
+  width: min(560px, 100%);
+  /* 面板本身固定在畫面內，只有「內容區」捲動，
+     這樣「確認領取獎勵」按鈕對長者永遠看得到、按得到。 */
+  max-height: 92vh;
+  max-height: 92dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-surface);
+  border: 3px solid var(--c-line);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
+  overflow: hidden;
+  animation: modal-in 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+}
+.modal__panel--sm { width: min(440px, 100%); }
+
+@keyframes modal-in {
+  from { opacity: 0; transform: translateY(28px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.modal__head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--c-brand);
+  border-radius: calc(var(--radius-lg) - 3px) calc(var(--radius-lg) - 3px) 0 0;
+  color: #fff;
+}
+.modal__title { font-size: 1.4rem; }     /* 28px */
+.modal__title--center { text-align: center; }
+.iconbtn--close {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.5);
+  color: #fff;
+  font-size: 1.3rem;
+}
+
+.modal__body {
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;      /* 只有內容捲動 */
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 任務說明：超大字體 */
+.task__desc {
+  margin: 0;
+  font-size: 1.3rem;               /* 26px */
+  line-height: 1.7;
+  font-weight: 600;
+  color: var(--c-ink);
+}
+
+.task__meta { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 16px;
+  border-radius: var(--radius-pill);
+  background: var(--c-surface-2);
+  border: 2px solid var(--c-line);
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--c-ink-soft);
+}
+.chip--exp { background: #fff4e5; border-color: #f0c896; color: #8f4a2b; }
+
+.task__msg {
+  margin: 0;
+  min-height: 1.6em;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--c-warn);
+}
+.task__msg.is-ok { color: var(--c-accent); }
+
+/* ---------- 9. 計時器 ---------- */
+.timer {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 3px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+}
+.timer[hidden] { display: none; }
+
+.timer__display {
+  font-size: 3.4rem;               /* 超大倒數 */
+  font-weight: 900;
+  line-height: 1.1;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--c-ink);
+}
+.timer.is-done .timer__display { color: var(--c-accent); }
+.timer.is-running .timer__display { color: var(--c-brand-dark); }
+
+.timer__buttons { display: flex; flex-wrap: wrap; gap: 10px; }
+.timer__buttons .btn { flex: 1 1 180px; }
+
+/* 略過計時勾選（測試輔助） */
+.skip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: var(--tap-min);
+  padding: 8px 12px;
+  border: 2px dashed var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface);
+  cursor: pointer;
+}
+.skip__box {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  border: 3px solid var(--c-ink-soft);
+  border-radius: 8px;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.skip__box:checked {
+  background: var(--c-brand);
+  border-color: var(--c-brand-dark);
+}
+.skip__box:checked::after {
+  content: "✓";
+  color: #fff;
+  font-size: 1.5rem;
+  font-weight: 900;
+  line-height: 1;
+}
+.skip__text { font-size: 0.95rem; font-weight: 700; color: var(--c-ink-soft); }
+
+/* ---------- 10. 超大完成核取方塊 ---------- */
+.confirm {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 92px;
+  padding: 14px 18px;
+  border: 4px solid var(--c-accent);
+  border-radius: var(--radius);
+  background: #f1f8f2;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.12s ease;
+}
+.confirm:active { transform: scale(0.99); }
+.confirm:has(.confirm__box:checked) { background: #ddf0e0; }
+
+.confirm__box {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 64px;
+  height: 64px;                     /* ≥ 56px */
+  margin: 0;
+  border: 5px solid var(--c-accent);
+  border-radius: 12px;
+  background: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background 0.18s ease;
+}
+.confirm__box:checked { background: var(--c-accent); }
+.confirm__box:checked::after {
+  content: "✓";
+  color: #fff;
+  font-size: 2.4rem;
+  font-weight: 900;
+  line-height: 1;
+  animation: check-pop 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.6);
+}
+@keyframes check-pop {
+  0%   { transform: scale(0.4); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+.confirm__label {
+  font-size: 1.3rem;               /* 26px */
+  font-weight: 800;
+  line-height: 1.4;
+  color: var(--c-ink);
+}
+
+/* ---------- 11. 解鎖 Modal ---------- */
+.unlock__preview {
+  height: 150px;
+  display: grid;
+  place-items: center;
+  border: 3px dashed var(--c-brand);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+}
+.unlock__preview img {
+  max-height: 130px;
+  max-width: 90%;
+  object-fit: contain;
+  filter: grayscale(1) opacity(0.45);
+}
+
+.modal__panel--celebrate {
+  text-align: center;
+  background: linear-gradient(180deg, #fff8e1, #fffdfb);
+}
+.levelup__icon { font-size: 4.5rem; line-height: 1; animation: boot-bounce 1.2s ease-in-out infinite; }
+.levelup__text { font-size: 1.2rem; font-weight: 700; color: var(--c-ink-soft); margin: 8px 0 4px; }
+.modal__panel--celebrate .btn { width: 100%; }
+
+/* ---------- 12. Toast ---------- */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;              /* 會被 JS 動態調整到抽屜上方 */
+  transform: translateX(-50%);
+  z-index: 300;
+  max-width: min(92vw, 520px);
+  padding: 16px 24px;
+  border-radius: var(--radius-pill);
+  background: var(--c-ink);
+  color: #fff;
+  font-size: 1.05rem;
+  font-weight: 800;
+  text-align: center;
+  box-shadow: var(--shadow-3);
+  animation: toast-in 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.toast[hidden] { display: none; }
+.toast.is-good { background: var(--c-accent); }
+.toast.is-bad { background: var(--c-warn); }
+
+@keyframes toast-in {
+  from { opacity: 0; transform: translate(-50%, 20px); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+
+/* ---------- 13. 響應式 ---------- */
+@media (min-width: 760px) {
+  html { font-size: 22px; }
+  .topbar { padding-inline: 20px; }
+  .modal__body { padding: 24px; }
+}
+
+@media (max-width: 380px) {
+  html { font-size: 19px; }
+  .drawer__grid { grid-template-columns: repeat(2, 1fr); }
+  .topbar__appname { font-size: 1.2rem; }
+}
+
+/* 橫向矮螢幕（手機橫放）時縮減垂直空間。
+   房間寬度同時受「視窗高度」限制，維持 4:3 且不會把畫面擠出螢幕。 */
+@media (max-height: 620px) and (orientation: landscape) {
+  .topbar { flex-direction: row; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .xpbar { flex: 1 1 220px; }
+  .room {
+    max-width: min(540px, calc((100dvh - 200px) * 4 / 3));
+    margin-top: 6px;
+  }
+  .drawer { margin-top: 6px; }
+  .drawer.is-open .drawer__body { max-height: min(40vh, 260px); }
+}
+
+/* 列印時隱藏互動元件 */
+@media print {
+  .topbar, .drawer, .bubble, .toast { display: none !important; }
+}

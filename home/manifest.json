@@ -1,0 +1,53 @@
+{
+  "name": "溫馨小宅｜長者日常任務與房間佈置",
+  "short_name": "溫馨小宅",
+  "description": "給長者的日常任務與房間佈置互動應用：澆花、運動、曬太陽，完成任務拿經驗值，佈置屬於自己的溫馨小宅。",
+  "lang": "zh-Hant",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "id": "warm-home-senior-room",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f5f1ee",
+  "theme_color": "#b4653f",
+  "categories": ["lifestyle", "health", "education"],
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "溫馨客廳",
+      "short_name": "客廳",
+      "url": "./index.html?scene=living_room"
+    },
+    {
+      "name": "陽光陽台",
+      "short_name": "陽台",
+      "url": "./index.html?scene=sunny_balcony"
+    }
+  ]
+}

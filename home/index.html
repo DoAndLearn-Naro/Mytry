@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>溫馨小宅｜長者日常任務與房間佈置</title>
+<meta name="description" content="給長者的日常任務與房間佈置互動 PWA：澆花、運動、曬太陽，完成任務拿經驗值，佈置屬於自己的溫馨小宅。" />
+<meta name="theme-color" content="#f5f1ee" />
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="溫馨小宅" />
+
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+<!-- ============ 離線／載入提示 ============ -->
+<div id="boot-screen" class="boot" role="status" aria-live="polite">
+  <div class="boot__card">
+    <div class="boot__icon" aria-hidden="true">🏠</div>
+    <p class="boot__title">溫馨小宅</p>
+    <p class="boot__text" id="boot-text">正在整理房間…</p>
+  </div>
+</div>
+
+<!-- ============ 頂部狀態列 ============ -->
+<header class="topbar" role="banner">
+  <div class="topbar__row">
+    <div class="topbar__brand">
+      <span class="topbar__logo" aria-hidden="true">🏠</span>
+      <div class="topbar__brandtext">
+        <span class="topbar__appname" id="scene-name">溫馨客廳</span>
+        <span class="topbar__level" id="level-label">等級 1｜新手長者</span>
+      </div>
+    </div>
+
+    <button class="iconbtn" id="btn-sound" type="button" aria-pressed="true"
+            title="開關音效" aria-label="開關音效">
+      <span aria-hidden="true" id="sound-icon">🔊</span>
+    </button>
+  </div>
+
+  <!-- 經驗條 -->
+  <div class="xpbar" role="group" aria-label="經驗值進度">
+    <div class="xpbar__track">
+      <div class="xpbar__fill" id="xp-fill" style="width:0%"></div>
+    </div>
+    <div class="xpbar__text">
+      <span id="xp-text">0 / 120 經驗值</span>
+      <span id="exp-badge">💰 0</span>
+    </div>
+  </div>
+
+  <!-- 場景切換（點擊選擇，禁止拖曳） -->
+  <nav class="sceneTabs" id="scene-tabs" aria-label="場景切換"></nav>
+</header>
+
+<!-- ============ 主體：房間畫布 ============ -->
+<main class="stage">
+  <div class="room" id="room" aria-label="房間畫面">
+
+    <!-- 滿版材質層（壁紙 / 地板）：比家具低、被牆角陰影壓住 -->
+    <div class="room__layers" id="room-layers" aria-hidden="true"></div>
+
+    <!-- 立體踢腳板：畫在牆 / 地交界線上 -->
+    <div class="room__trim" id="room-trim" aria-hidden="true"></div>
+
+    <!-- 家具插槽：由 app.js 依 catalog 動態產生 -->
+    <div class="room__slots" id="room-slots"></div>
+  </div>
+
+  <!-- 底部抽屜：家具款式切換（可完全收合） -->
+  <div class="drawer" id="drawer">
+    <div class="drawer__bar">
+      <button class="drawer__handle" id="drawer-handle" type="button"
+              aria-expanded="false" aria-controls="drawer-body">
+        <span class="drawer__handleicon" aria-hidden="true">▲</span>
+        <span class="drawer__handletext" id="drawer-title">傢俱抽屜</span>
+      </button>
+
+      <button class="drawer__close" id="drawer-close" type="button"
+              aria-label="收起物品選擇列">
+        <span aria-hidden="true">✕</span><span>收起</span>
+      </button>
+    </div>
+
+    <div class="drawer__body" id="drawer-body">
+      <div class="drawer__hint" id="drawer-hint">點一下房間裡的傢俱，就能選款式。</div>
+
+      <!-- 冷卻提示：點擊「冷卻中」的家具後才出現，顯示剩餘時間 -->
+      <div class="drawer__notice" id="drawer-notice" hidden>
+        <span class="drawer__notice-icon" aria-hidden="true">⏳</span>
+        <span>
+          <span class="drawer__notice-text" id="drawer-notice-text">距離下次任務還有 0 分鐘</span>
+          <br /><span class="drawer__notice-sub" id="drawer-notice-sub">—</span>
+        </span>
+      </div>
+
+      <div class="drawer__grid" id="drawer-grid"></div>
+    </div>
+  </div>
+</main>
+
+<!-- ============ 任務 Modal ============ -->
+<div class="modal" id="task-modal" role="dialog" aria-modal="true"
+     aria-labelledby="task-title" hidden>
+  <div class="modal__backdrop" data-close="1"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="task-title">任務</h2>
+      <button class="iconbtn iconbtn--close" id="task-close" type="button"
+              aria-label="關閉任務視窗">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <!-- 任務說明（超大字體） -->
+      <p class="task__desc" id="task-desc">—</p>
+
+      <!-- 任務獎勵 / 冷卻資訊 -->
+      <div class="task__meta">
+        <span class="chip chip--exp" id="task-reward">獎勵 💰 0 經驗值</span>
+        <span class="chip" id="task-cooldown">冷卻 8 小時</span>
+      </div>
+
+      <!-- 計時器區（timerSeconds > 0 才顯示） -->
+      <section class="timer" id="timer-box" hidden>
+        <div class="timer__display" id="timer-display" role="timer" aria-live="off">10:00</div>
+
+        <div class="timer__buttons">
+          <button class="btn btn--primary btn--xl" id="timer-toggle" type="button">
+            <span id="timer-toggle-label">開始計時</span>
+          </button>
+          <button class="btn btn--ghost" id="timer-reset" type="button">重新計時</button>
+        </div>
+
+        <!-- 測試用輔助勾選：略過計時 -->
+        <label class="skip">
+          <input type="checkbox" id="skip-timer" class="skip__box" />
+          <span class="skip__text">測試用：略過計時，直接完成</span>
+        </label>
+      </section>
+
+      <!-- 完成確認（超大核取方塊） -->
+      <label class="confirm">
+        <input type="checkbox" id="task-done" class="confirm__box" />
+        <span class="confirm__label">我已完成這項活動</span>
+      </label>
+
+      <!-- 進度／錯誤訊息 -->
+      <p class="task__msg" id="task-msg" role="status" aria-live="polite"></p>
+
+      <button class="btn btn--reward btn--xl" id="task-claim" type="button">
+        確認領取獎勵
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 解鎖 Modal（花費經驗值購買插槽 / 解鎖場景） ============ -->
+<div class="modal" id="unlock-modal" role="dialog" aria-modal="true"
+     aria-labelledby="unlock-title" hidden>
+  <div class="modal__backdrop" data-close="1"></div>
+  <div class="modal__panel modal__panel--sm">
+    <header class="modal__head">
+      <h2 class="modal__title" id="unlock-title">解鎖</h2>
+      <button class="iconbtn iconbtn--close" id="unlock-close" type="button"
+              aria-label="關閉解鎖視窗">✕</button>
+    </header>
+    <div class="modal__body">
+      <div class="unlock__preview" id="unlock-preview" aria-hidden="true"></div>
+      <p class="task__desc" id="unlock-desc">—</p>
+      <div class="task__meta">
+        <span class="chip chip--exp" id="unlock-cost">需要 💰 0 經驗值</span>
+        <span class="chip" id="unlock-owned">你目前有 💰 0</span>
+      </div>
+      <p class="task__msg" id="unlock-msg" role="status" aria-live="polite"></p>
+      <button class="btn btn--reward btn--xl" id="unlock-confirm" type="button">
+        解鎖
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 升級慶祝 Modal ============ -->
+<div class="modal" id="levelup-modal" role="dialog" aria-modal="true"
+     aria-labelledby="levelup-title" hidden>
+  <div class="modal__backdrop" data-close="1"></div>
+  <div class="modal__panel modal__panel--sm modal__panel--celebrate">
+    <div class="levelup__icon" aria-hidden="true">🎉</div>
+    <h2 class="modal__title modal__title--center" id="levelup-title">升級了！</h2>
+    <p class="levelup__text" id="levelup-text">恭喜升級！</p>
+    <button class="btn btn--primary btn--xl" id="levelup-confirm" type="button">太好了</button>
+  </div>
+</div>
+
+<!-- ============ 提示訊息 Toast ============ -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

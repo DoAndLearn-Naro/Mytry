@@ -1,0 +1,12 @@
+# 依賴與工具產物
+node_modules/
+shots/
+assets/furniture/*.png.bak
+
+# 系統
+.DS_Store
+Thumbs.db
+
+# 本機環境
+.env
+.env.local

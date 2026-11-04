@@ -1,0 +1,18 @@
+{
+  "name": "warm-home-senior-room",
+  "version": "1.0.0",
+  "private": true,
+  "description": "長者日常任務與房間佈置互動 PWA（Zero-build Vanilla HTML5 + CSS3 + ES6）",
+  "type": "module",
+  "scripts": {
+    "dev": "python -m http.server 8765 --bind 127.0.0.1",
+    "verify": "node tools/verify-layout.mjs",
+    "e2e": "node tools/e2e.mjs",
+    "shots": "node tools/shot-states.mjs",
+    "icons": "python tools/make_icons.py",
+    "check": "npm run verify && npm run e2e"
+  },
+  "devDependencies": {
+    "playwright": "^1.55.0"
+  }
+}
