@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>暖窩 warm-home v0.3 角落 2.5D 預覽</title>
+  <style>
+    :root {
+      --bg-color: #F8F4EF;
+      --text-main: #3E2723;
+      --accent-gold: #FFB300;
+      --touch-size: 60px;
+    }
+    body {
+      margin: 0;
+      padding: 20px;
+      background: var(--bg-color);
+      font-family: system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    h2 { color: var(--text-main); margin-bottom: 10px; }
+    
+    /* 邏輯畫布自適應容器 */
+    .room-viewport {
+      width: 100%;
+      max-width: 720px;
+      aspect-ratio: 4 / 3;
+      position: relative;
+      background: #FAF6F0;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(62, 39, 35, 0.15);
+      overflow: hidden;
+    }
+    svg.grid-svg {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+    .grid-line {
+      stroke: rgba(141, 110, 99, 0.2);
+      stroke-dasharray: 4, 4;
+    }
+    .furniture-layer {
+      width: 100%;
+      height: 100%;
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+    .furniture-item {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      cursor: pointer;
+      user-select: none;
+    }
+    .furniture-item.selected {
+      outline: 3px dashed var(--accent-gold);
+      border-radius: 50%;
+    }
+    .furniture-emoji {
+      font-size: 42px;
+      filter: drop-shadow(2px 6px 8px rgba(0,0,0,0.18));
+      text-align: center;
+    }
+    .furniture-shadow {
+      position: absolute;
+      top: 65%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      background: rgba(0, 0, 0, 0.15);
+      border-radius: 50%;
+      filter: blur(4px);
+      z-index: -1;
+    }
+    /* 長者友善按鈕 (≥60px) */
+    .toolbar {
+      position: absolute;
+      top: -70px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 10px;
+      background: white;
+      padding: 6px 12px;
+      border-radius: 30px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+    }
+    .tool-btn {
+      width: var(--touch-size);
+      height: var(--touch-size);
+      border-radius: 50%;
+      border: none;
+      background: #FFF8E1;
+      font-size: 24px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .speech-bubble {
+      position: absolute;
+      top: -55px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: white;
+      border: 2px solid #8D6E63;
+      padding: 6px 12px;
+      border-radius: 16px;
+      font-weight: bold;
+      white-space: nowrap;
+      font-size: 16px;
+      box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+    }
+    .event-badge {
+      position: absolute;
+      top: -40px;
+      right: -15px;
+      width: 44px;
+      height: 44px;
+      background: #FF3D00;
+      color: white;
+      border-radius: 50%;
+      font-size: 24px;
+      border: 3px solid white;
+      cursor: pointer;
+      animation: pulse 1s infinite alternate;
+    }
+    @keyframes pulse {
+      from { transform: scale(1); }
+      to { transform: scale(1.15); }
+    }
+  </style>
+</head>
+<body>
+
+  <h2>暖窩 warm-home v0.3 - 角落式 2.5D 室內空間預覽</h2>
+  <p style="color:#666; font-size: 14px; margin-top: 0;">（可點擊家具體驗長者友善工具列與 2.5D 遮蔽效果）</p>
+
+  <div class="room-viewport">
+    <svg class="grid-svg" viewBox="0 0 800 600">
+      <defs>
+        <linearGradient id="lw" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#FAF5EF"/><stop offset="100%" stop-color="#EFE3D3"/>
+        </linearGradient>
+        <linearGradient id="rw" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#FDFBF7"/><stop offset="100%" stop-color="#F3E9DC"/>
+        </linearGradient>
+        <linearGradient id="fl" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#E8D5C4"/><stop offset="100%" stop-color="#D5BFAB"/>
+        </linearGradient>
+      </defs>
+
+      <!-- 牆面與地板 Polygon -->
+      <polygon points="400,200 256,272 256,168 400,96" fill="url(#lw)" stroke="#E0D0C0"/>
+      <polygon points="400,200 688,344 688,240 400,96" fill="url(#rw)" stroke="#E0D0C0"/>
+      <polygon points="400,200 688,344 544,416 256,272" fill="url(#fl)" stroke="#C5AFA0"/>
+
+      <!-- 地板等角透視格線 (8x4) -->
+      <!-- 縱向線 -->
+      <line x1="400" y1="200" x2="256" y2="272" class="grid-line"/>
+      <line x1="436" y1="218" x2="292" y2="290" class="grid-line"/>
+      <line x1="472" y1="236" x2="328" y2="308" class="grid-line"/>
+      <line x1="508" y1="254" x2="364" y2="326" class="grid-line"/>
+      <line x1="544" y1="272" x2="400" y2="344" class="grid-line"/>
+      <line x1="580" y1="290" x2="436" y2="362" class="grid-line"/>
+      <line x1="616" y1="308" x2="472" y2="380" class="grid-line"/>
+      <line x1="652" y1="326" x2="508" y2="398" class="grid-line"/>
+      <line x1="688" y1="344" x2="544" y2="416" class="grid-line"/>
+    </svg>
+
+    <!-- 家具元件動態圖層 -->
+    <div id="furniture-layer" class="furniture-layer"></div>
+  </div>
+
+  <script>
+    // 預設示範資料
+    const items = [
+      { id: '1', emoji: '🖼️', plane: 'leftWall', x: 328, y: 180, zIndex: 30, bubble: null, event: false },
+      { id: '2', emoji: '⏰', plane: 'rightWall', x: 472, y: 150, zIndex: 12, bubble: null, event: false },
+      { id: '3', emoji: '🪴', plane: 'floor', x: 340, y: 260, zIndex: 110, bubble: '該澆水囉！', event: true },
+      { id: '4', emoji: '🛏️', plane: 'floor', x: 500, y: 310, zIndex: 140, bubble: null, event: false }
+    ];
+
+    let selectedId = '3';
+
+    function render() {
+      const layer = document.getElementById('furniture-layer');
+      layer.innerHTML = '';
+
+      items.forEach(item => {
+        const div = document.createElement('div');
+        const isSelected = item.id === selectedId;
+        div.className = `furniture-item ${isSelected ? 'selected' : ''}`;
+        div.style.left = item.x + 'px';
+        div.style.top = item.y + 'px';
+        div.style.zIndex = isSelected ? 9999 : item.zIndex;
+
+        div.innerHTML = `
+          ${item.plane === 'floor' ? '<div class="furniture-shadow" style="width:50px; height:24px;"></div>' : ''}
+          <div class="furniture-emoji">${item.emoji}</div>
+          ${item.bubble ? `<div class="speech-bubble">${item.bubble}</div>` : ''}
+          ${item.event ? `<button class="event-badge">❗</button>` : ''}
+          ${isSelected ? `
+            <div class="toolbar">
+              <button class="tool-btn" onclick="alert('觸發旋轉！')">↻</button>
+              <button class="tool-btn" style="background:#FFEBEE;" onclick="alert('觸發刪除！')">🗑️</button>
+            </div>
+          ` : ''}
+        `;
+
+        div.onclick = (e) => {
+          e.stopPropagation();
+          selectedId = item.id;
+          render();
+        };
+
+        layer.appendChild(div);
+      });
+    }
+
+    document.querySelector('.room-viewport').onclick = () => {
+      selectedId = null;
+      render();
+    };
+
+    render();
+  </script>
+</body>
+</html>

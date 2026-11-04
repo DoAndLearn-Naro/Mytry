@@ -24,6 +24,7 @@ export function RoomScene({
   onDragHint,
   draggingPlacementId,
   dropHint = null,
+  previewLevel = null,
   bubbles = {},
   activeEventPlacementId = null,
 }) {
@@ -86,7 +87,7 @@ export function RoomScene({
         ${debug ? `<g class="debug">${debugSVG(map, placements)}</g>` : ''}
       </svg>
       <div class="room__furniture-layer"></div>
-      <div class="room__hint" aria-hidden="true">拖家具到發光的格子 · 點家具會說話 · 選取後 ↻ 旋轉${debug ? ' · DEBUG 開啟中' : ''}</div>
+      <div class="room__hint" aria-hidden="true">${previewLevel ? `測試預覽 Lv${previewLevel}（不會存檔）· 拖放已鎖定` : '拖家具到發光的格子 · 點家具會說話 · 選取後 ↻ 旋轉'}${debug ? ' · DEBUG 開啟中' : ''}</div>
     </div>
   `;
 
@@ -264,6 +265,13 @@ function debugSVG(furnitureMap, placements) {
     s += `<rect x="${Math.round(c.x - w / 2)}" y="${Math.round(top)}" width="${Math.round(w)}" height="${Math.round(h)}" class="dbg-box"/>`;
     s += `<line x1="${c.x - 8}" y1="${c.y}" x2="${c.x + 8}" y2="${c.y}" class="dbg-cross"/>`;
     s += `<line x1="${c.x}" y1="${c.y - 8}" x2="${c.x}" y2="${c.y + 8}" class="dbg-cross"/>`;
+    // 佔位格：藍色實心（碰撞邏輯用的格子，跟藍框視覺框對照）
+    for (let dx = 0; dx < size.w; dx++) {
+      for (let dy = 0; dy < size.h; dy++) {
+        const cc = cornerCellToXY(plane, (p.gx ?? 0) + dx, (p.gy ?? 0) + dy, 1, 1);
+        s += `<rect x="${Math.round(cc.x - 7)}" y="${Math.round(cc.y - 7)}" width="14" height="14" class="dbg-occ"/>`;
+      }
+    }
   }
   return s;
 }

@@ -13,7 +13,7 @@ import {
   deleteFurniture,
   saveContentPack,
 } from './db.js';
-import { DEFAULT_FURNITURE, normalizeFurniture } from './furniture.js';
+import { DEFAULT_FURNITURE, normalizeFurniture, withFootprint } from '../furniture/index.js';
 
 export async function ensureDefaultFurniture() {
   const all = await getAllFurniture();
@@ -21,14 +21,14 @@ export async function ensureDefaultFurniture() {
   for (const f of DEFAULT_FURNITURE) {
     const cur = byId.get(f.id);
     if (!cur) {
-      await putFurniture({ ...f, builtin: true });
+      await putFurniture({ ...withFootprint(f), builtin: true });
     } else if (cur.builtin !== false) {
-      // 內建款以程式碼為準：footprint/gridSize/tasks/chatter 跟著版本走，
+      // 內建款以程式碼為準：尺寸（自動算）/佔位/任務/話術跟著版本走，
       // 否則舊機的框永遠是舊尺寸（v0.6.1 高度卡住事件）。
       // 自訂款（builtin:false，管理員 JSON 上傳的）絕對不覆蓋。
-      await putFurniture({ ...f, builtin: true });
+      await putFurniture({ ...withFootprint(f), builtin: true });
     } else if (!cur.gridSize || !cur.chatter) {
-      await putFurniture({ ...cur, gridSize: cur.gridSize || f.gridSize, chatter: cur.chatter || f.chatter, footprint: cur.footprint || f.footprint });
+      await putFurniture({ ...cur, gridSize: cur.gridSize || f.gridSize, chatter: cur.chatter || f.chatter, footprint: cur.footprint || withFootprint(f).footprint });
     }
   }
   return getAllFurniture();
@@ -55,7 +55,7 @@ export async function resetToDefault() {
     if (!f.builtin) await deleteFurniture(f.id);
   }
   for (const f of DEFAULT_FURNITURE) {
-    await putFurniture({ ...f, builtin: true });
+    await putFurniture({ ...withFootprint(f), builtin: true });
   }
   await saveContentPack({ version: 'reset', furniture: [] });
 }

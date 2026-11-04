@@ -45,6 +45,7 @@ import {
   setRoomLevel,
   snapshotGrids,
   migratePlacementsToGrids,
+  LEVEL_GRIDS,
 } from './modules/scene.js';
 import { rollClickInteraction, rollIdleEvent, isCoolingDown } from './modules/interactions.js';
 import { XP_RULES, LEVELS, levelForXp, nextLevelInfo, isUnlocked, getXp, getRoomLevel, addXp } from './modules/levels.js';
@@ -81,6 +82,7 @@ export async function mountApp(container) {
     showOnboarding: false,
     roomLevel: 1,
     xp: 0,
+    previewLevel: null, // ?previewLv=2/3：唯讀預覽高等房間，不存檔
     layers: {},
   };
 
@@ -101,6 +103,20 @@ export async function mountApp(container) {
     console.warn('[Warm Home] 遷移略過', e);
   }
   await migrateLegacyPlacements(ctx);
+
+  // 測試預覽：?previewLv=2/3 用最高等級房間顯示（記憶體搬家、不存檔、不影響任務）
+  try {
+    const pv = Number(new URLSearchParams(location.search).get('previewLv'));
+    if (pv >= 1 && pv <= 3 && pv !== ctx.roomLevel) {
+      const realShapes = snapshotGrids();
+      setRoomLevel(pv);
+      const moved = migratePlacementsToGrids(ctx.placements, ctx.furnitureMap, realShapes);
+      const byId = new Map(moved.map((m) => [m.id, m]));
+      ctx.placements = ctx.placements.map((p) => ({ ...p, ...(byId.get(p.id) || {}) }));
+      ctx.previewLevel = pv;
+      setTimeout(() => flashHint(`測試預覽 Lv${pv}（更動不會存檔）`), 600);
+    }
+  } catch (_) {}
 
   ctx.fileInput = createFileInput({
     onPick: (blob) => {
@@ -145,6 +161,14 @@ async function reloadAll(ctx) {
   const { getTasksByDate } = await import('./modules/db.js');
   const todayDone = await getTasksByDate(todayKey());
   ctx.completedTemplateIds = new Set(todayDone.filter((t) => t.completed).map((t) => t.templateId));
+
+  // 測試預覽中：每次重載都維持高等房間顯示（不存檔）
+  if (ctx.previewLevel) {
+    setRoomLevel(ctx.previewLevel);
+    const moved = migratePlacementsToGrids(ctx.placements, ctx.furnitureMap, LEVEL_GRIDS[ctx.roomLevel]);
+    const byId = new Map(moved.map((m) => [m.id, m]));
+    ctx.placements = ctx.placements.map((p) => ({ ...p, ...(byId.get(p.id) || {}) }));
+  }
 }
 
 /** 舊 x/y 遷移到格子（只做一次；v4 之後主要由 migrations 處理） */
@@ -196,11 +220,11 @@ function renderShell(ctx) {
     <div class="modal-host" id="modal-host"></div>
     <div class="photo-host" id="photo-host"></div>
     <nav class="toolbar" id="toolbar">
-      <button class="toolbar__btn toolbar__btn--primary" data-act="pick">📋 今日任務</button>
-      <button class="toolbar__btn" data-act="add">＋ 加家具</button>
-      <button class="toolbar__btn" data-act="diary">📖 日記</button>
-      <button class="toolbar__btn" data-act="wall">📸 回憶</button>
-      <button class="toolbar__btn" data-act="delete" title="收回選取的家具">🗑️</button>
+      ${toolbarBtn('pick', 'primary', '📋', '今日任務', '看看今天要做什麼', '<span class="toolbar__count" data-count>0/0</span>')}
+      ${toolbarBtn('add', '', '＋', '加家具', '從倉庫抽屜拿家具')}
+      ${toolbarBtn('diary', '', '📖', '日記', '看看每天的紀錄')}
+      ${toolbarBtn('wall', '', '📸', '回憶', '看看拍立得')}
+      ${toolbarBtn('delete', '', '🗑️', '收回', '收回選取的家具')}
     </nav>
   `;
   document.getElementById('date-line').textContent = todayKey();
@@ -217,7 +241,22 @@ function renderShell(ctx) {
   ctx.layers.toolbar.querySelector('[data-act="delete"]').addEventListener('click', () => deleteSelected(ctx));
 }
 
+/**
+ * 工具列按鈕 — 圖示一行、標籤一行。
+ * 手機窄螢幕（390px 以下）五顆按鈕平均只剩 50~67px，文字橫排一定會折成
+ * 三四行然後被切掉，所以改成直排 + white-space:nowrap，寬度不變、字級不縮。
+ */
+function toolbarBtn(act, variant, icon, label, hint, extra = '') {
+  const cls = `toolbar__btn${variant ? ` toolbar__btn--${variant}` : ''}`;
+  return `<button class="${cls}" data-act="${act}" aria-label="${hint}" title="${hint}">
+        <span class="toolbar__icon" aria-hidden="true">${icon}${extra}</span>
+        <span class="toolbar__label">${label}</span>
+      </button>`;
+}
+
 function renderScene(ctx) {
+  // 渲染即真相：任何重渲染都先清掉拖曳提示，避免殘留上一個的格子
+  ctx.dropHint = null;
   ctx.layers.sceneHost.innerHTML = '';
   ctx.layers.sceneHost.appendChild(
     RoomScene({
@@ -229,6 +268,7 @@ function renderScene(ctx) {
       bubbles: ctx.bubbles,
       activeEventPlacementId: ctx.activeEvent ? ctx.activeEvent.placementId : null,
       dropHint: ctx.dropHint || null,
+      previewLevel: ctx.previewLevel || null,
       onSelect: (id) => handleSelect(ctx, id),
       onMove: (id, patch) => handleMove(ctx, id, patch),
       onRotate: (id) => handleRotate(ctx, id),
@@ -242,11 +282,25 @@ function renderScene(ctx) {
   }
 }
 
+/**
+ * 非使用者操作的重渲染一律走這裡：拖曳中跳過（晚 1.2 秒補一次），
+ * 避免泡泡計時器／閒置事件在拖到一半時重建場景、留下上一個的殘影。
+ */
+function safeRender(ctx) {
+  if (ctx.isDragging) {
+    setTimeout(() => {
+      if (!ctx.isDragging) renderScene(ctx);
+    }, 1200);
+    return;
+  }
+  renderScene(ctx);
+}
+
 function renderTaskBar(ctx) {
-  const btn = ctx.layers.toolbar.querySelector('[data-act="pick"]');
-  if (btn) {
-    const done = ctx.completedTemplateIds.size;
-    btn.innerHTML = `📋 今日任務 <span style="opacity:0.7;">(${done}/${ctx.todayTasks.length})</span>`;
+  // 只更新計數徽章，不要整顆按鈕重寫（否則捲動/焦點會被清掉）
+  const badge = ctx.layers.toolbar.querySelector('[data-act="pick"] [data-count]');
+  if (badge) {
+    badge.textContent = `${ctx.completedTemplateIds.size}/${ctx.todayTasks.length}`;
   }
   renderLevelLine(ctx);
 }
@@ -326,7 +380,7 @@ async function handleSelect(ctx, id) {
       setTimeout(() => {
         if (ctx.bubbles[id] && ctx.bubbles[id].text === result.text) {
           delete ctx.bubbles[id];
-          renderScene(ctx);
+          safeRender(ctx);
         }
       }, 3200);
       buzz([20]);
@@ -337,6 +391,11 @@ async function handleSelect(ctx, id) {
 }
 
 async function handleMove(ctx, id, patch) {
+  if (ctx.previewLevel) {
+    flashHint('測試預覽中，拖放不會存檔');
+    renderScene(ctx);
+    return;
+  }
   const p = ctx.placements.find((x) => x.id === id);
   const f = p ? ctx.furnitureMap[p.furnitureId] : null;
   if (!p || !f) return;
@@ -363,6 +422,7 @@ async function handleMove(ctx, id, patch) {
 
 /** 拖移中即時高亮（不整棵重渲染，避免中斷拖曳） */
 function handleDragHint(ctx, hint) {
+  ctx.isDragging = !!hint;
   if (!hint) {
     ctx.dropHint = null;
     const g = ctx.layers.sceneHost && ctx.layers.sceneHost.querySelector('.corner-drop');
@@ -423,6 +483,10 @@ async function handleDeleteOne(ctx, id) {
 }
 
 async function handleRotate(ctx, id) {
+  if (ctx.previewLevel) {
+    flashHint('測試預覽中，旋轉不會存檔');
+    return;
+  }
   const p = ctx.placements.find((x) => x.id === id);
   const f = p ? ctx.furnitureMap[p.furnitureId] : null;
   if (!p || !f) return;
@@ -460,7 +524,7 @@ function startIdleEvents(ctx) {
     ctx.activeEvent = evt;
     ctx.lastEventAt = Date.now();
     ctx.bubbles[evt.placementId] = { icon: evt.icon, text: evt.text };
-    renderScene(ctx);
+    safeRender(ctx);
     buzz([60, 60, 60]);
   }, 20 * 1000);
 }
@@ -646,6 +710,10 @@ function openCatalog(ctx) {
       warehouse: ctx.warehouse || [],
       playerLevel: ctx.roomLevel,
       onPick: async (furnitureId) => {
+        if (ctx.previewLevel) {
+          flashHint('測試預覽中，不能加家具');
+          return;
+        }
         const f = ctx.furnitureMap[furnitureId];
         if (!f) return;
         if (!isUnlocked(f, ctx.roomLevel)) {
@@ -827,6 +895,10 @@ async function shareSummary(ctx, stats, tasks) {
 /* ============ Delete → 收進倉庫（不斷捨） ============ */
 
 async function stashPlacement(ctx, id) {
+  if (ctx.previewLevel) {
+    flashHint('測試預覽中，不能收家具');
+    return;
+  }
   const p = ctx.placements.find((x) => x.id === id);
   if (!p) return;
   await stashToWarehouse({
@@ -908,6 +980,6 @@ async function ensureInstallDate() {
   const exists = await getMeta('installDate');
   if (!exists) {
     await setMeta('installDate', new Date().toISOString());
-    await setMeta('phase', '0.7.0');
+    await setMeta('phase', '0.7.3');
   }
 }

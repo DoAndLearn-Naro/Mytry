@@ -15,7 +15,7 @@ import {
   findFreeCellAuto, findFreeCell, migratePlacementsToGrids,
   cornerPolygons, VIEW,
 } from '../src/modules/scene.js';
-import { DEFAULT_FURNITURE } from '../src/modules/furniture.js';
+import { DEFAULT_FURNITURE, validateFurniture } from '../src/furniture/index.js';
 import { levelForXp, isUnlocked, LEVELS } from '../src/modules/levels.js';
 
 let failures = 0;
@@ -45,7 +45,7 @@ for (const lv of [1, 2, 3]) {
   check('左牆列步＝地板行步', Math.abs(leftCol - floorRow) < 1e-9);
   check('右牆列步＝地板列步', Math.abs(rightCol - floorCol) < 1e-9);
   check('共用邊切分一致', GRID.leftWall.cols === GRID.floor.rows && GRID.rightWall.cols === GRID.floor.cols);
-  if (lv === 1) check('牆高 3 列（直式畫布）', GRID.leftWall.rows === 3 && GRID.rightWall.rows === 3);
+  if (lv === 1) check('牆 4 列（Lv1，畫框好掛）', GRID.leftWall.rows === 4 && GRID.rightWall.rows === 4);
 
   // 2) 全家具自動擺放＋碰撞
   const placements = [];
@@ -163,6 +163,18 @@ try {
 }
 check('多邊形 4 點全是數字', polyBad === null, polyBad || '');
 check('VIEW 10:15', Math.abs(VIEW.w / VIEW.h - 10 / 15) < 1e-9);
+
+// 6) 家具定義＋3D 圖（新增家具只看這節）
+console.log('—— 家具定義');
+const maxGrid = LEVEL_GRIDS[3];
+let defBad = null;
+for (const f of DEFAULT_FURNITURE) {
+  const errs = validateFurniture(f, maxGrid);
+  if (errs.length && !defBad) defBad = `${f.id}: ${errs.join('；')}`;
+}
+check('13 件定義全通過', defBad === null, defBad || '');
+const ids = DEFAULT_FURNITURE.map((f) => f.id);
+check('id 無重複', new Set(ids).size === ids.length);
 
 console.log(failures ? `\n❌ ${failures} 項未過` : '\n✅ 全部通過');
 process.exit(failures ? 1 : 0);

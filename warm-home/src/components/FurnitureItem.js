@@ -1,5 +1,5 @@
 import { rotatedGridSize, cornerCellToXY, cornerCellFromXY, resolvePlane, VIEW, viewPct, viewXY } from '../modules/scene.js';
-import { furnitureArt } from '../modules/furnitureArt.js';
+import { furnitureArt } from '../furniture/index.js';
 
 /**
  * 單件家具 — Warm Home v0.5（3D 手繪版）

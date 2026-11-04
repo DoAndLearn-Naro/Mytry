@@ -13,14 +13,17 @@
  *   v4: 等比格線（地板 8×4→10×5、統一牆 8×2→左 5×2＋右 10×2），
  *       placements 加 plane，舊座標等比映射＋碰撞排解
  *   v5: 直式畫布（牆加高 TOP -160/V 380、牆 2 列→3 列），重算全部 x/y
- *   v6: （未來範例）+ rooms 多房間：見 migrateV6 註解
+ *   v6: Lv1 牆 3 列→2 列，gy=2 的夾回第 1 列＋重算 x/y
+ *   v7: 牆加高 380→320（TOP -100），重算全部 x/y
+ *   v8: Lv1 牆 2 列→4 列，gy 等比展開（×2）＋重算 x/y
+ *   v9: （未來範例）+ rooms 多房間：見 migrateV9 註解
  */
 
-export const APP_VERSION = '0.6.0';
-export const SCHEMA_VERSION = 5;
+export const APP_VERSION = '0.7.3';
+export const SCHEMA_VERSION = 8;
 
 import { getMeta, setMeta, getAllPlacements, updatePlacement, getAllFurniture, putFurniture } from './db.js';
-import { DEFAULT_FURNITURE } from './furniture.js';
+import { DEFAULT_FURNITURE, withFootprint } from '../furniture/index.js';
 import { rotatedGridSize, cornerCellToXY, isAreaFree, findFreeCell, getGridShape, resolvePlane } from './scene.js';
 
 const MIGRATIONS = [
@@ -52,7 +55,7 @@ const MIGRATIONS = [
     migrate: async (ctx) => {
       // 先刷新內建型錄的格尺寸/顯示尺寸（舊機 DB 還留著 v0.5 的舊值）
       for (const f of DEFAULT_FURNITURE) {
-        await putFurniture({ ...f, builtin: true });
+        await putFurniture({ ...withFootprint(f), builtin: true });
       }
       const catalog = await getAllFurniture();
       const map = {};
@@ -106,7 +109,7 @@ const MIGRATIONS = [
     note: 'v5：直式畫布（牆加高、3 列），重算全部 placements x/y（gy 0-1 在新 3 列仍有效，免搬移）',
     migrate: async (ctx) => {
       for (const f of DEFAULT_FURNITURE) {
-        await putFurniture({ ...f, builtin: true });
+        await putFurniture({ ...withFootprint(f), builtin: true });
       }
       const catalog = await getAllFurniture();
       const map = {};
@@ -126,9 +129,109 @@ const MIGRATIONS = [
       }
     },
   },
+  {
+    version: 6,
+    note: 'v6：Lv1 牆 3 列→2 列，gy 超界的夾回最後一列＋重算 x/y（舊茶几等佔位以新 gridSize 為準）',
+    migrate: async (ctx) => {
+      for (const f of DEFAULT_FURNITURE) {
+        await putFurniture({ ...withFootprint(f), builtin: true });
+      }
+      const catalog = await getAllFurniture();
+      const map = {};
+      for (const f of catalog) map[f.id] = f;
+      if (ctx) ctx.furnitureMap = map;
+      const placements = await getAllPlacements();
+      for (const p of placements) {
+        const f = map[p.furnitureId];
+        if (!f) continue;
+        const plane = p.plane || resolvePlane(p, f);
+        const size = rotatedGridSize(f, p.rotation || 0);
+        const g = getGridShape(plane);
+        const gx = Math.max(0, Math.min(g.cols - size.w, p.gx ?? 0));
+        const gy = Math.max(0, Math.min(g.rows - size.h, p.gy ?? 0));
+        if (plane === p.plane && gx === p.gx && gy === p.gy) continue;
+        // 撞到就近找空格，找不到就留在夾取後位置
+        let fgx = gx, fgy = gy, fplane = plane;
+        const all = await getAllPlacements();
+        if (!isAreaFree(all, map, p.id, plane, gx, gy, size.w, size.h)) {
+          const free = findFreeCell(all, map, f, plane)
+            || (plane !== 'floor' ? findFreeCell(all, map, f, plane === 'leftWall' ? 'rightWall' : 'leftWall') : null);
+          if (free) {
+            fplane = free.plane;
+            fgx = free.gx;
+            fgy = free.gy;
+          }
+        }
+        const pt = cornerCellToXY(fplane, fgx, fgy, size.w, size.h);
+        await updatePlacement(p.id, { plane: fplane, gx: pt.gx, gy: pt.gy, x: pt.x, y: pt.y });
+      }
+    },
+  },
+  {
+    version: 7,
+    note: 'v7：牆加高 380→320，重算全部 placements x/y',
+    migrate: async (ctx) => {
+      for (const f of DEFAULT_FURNITURE) {
+        await putFurniture({ ...withFootprint(f), builtin: true });
+      }
+      const catalog = await getAllFurniture();
+      const map = {};
+      for (const f of catalog) map[f.id] = f;
+      if (ctx) ctx.furnitureMap = map;
+      const placements = await getAllPlacements();
+      for (const p of placements) {
+        const f = map[p.furnitureId];
+        if (!f) continue;
+        const plane = p.plane || resolvePlane(p, f);
+        const size = rotatedGridSize(f, p.rotation || 0);
+        const g = getGridShape(plane);
+        const gx = Math.max(0, Math.min(g.cols - size.w, p.gx ?? 0));
+        const gy = Math.max(0, Math.min(g.rows - size.h, p.gy ?? 0));
+        const pt = cornerCellToXY(plane, gx, gy, size.w, size.h);
+        await updatePlacement(p.id, { plane, gx: pt.gx, gy: pt.gy, x: pt.x, y: pt.y });
+      }
+    },
+  },
+  {
+    version: 8,
+    note: 'v8：Lv1 牆 2 列→4 列，gy 等比展開（×2）＋撞格找空格',
+    migrate: async (ctx) => {
+      for (const f of DEFAULT_FURNITURE) {
+        await putFurniture({ ...withFootprint(f), builtin: true });
+      }
+      const catalog = await getAllFurniture();
+      const map = {};
+      for (const f of catalog) map[f.id] = f;
+      if (ctx) ctx.furnitureMap = map;
+      const placements = await getAllPlacements();
+      for (const p of placements) {
+        const f = map[p.furnitureId];
+        if (!f || f.placement !== 'wall') continue;
+        const plane = p.plane || resolvePlane(p, f);
+        const size = rotatedGridSize(f, p.rotation || 0);
+        const g = getGridShape(plane);
+        // 2 列→4 列：等比展開後夾取
+        const gx = Math.max(0, Math.min(g.cols - size.w, p.gx ?? 0));
+        const gy = Math.max(0, Math.min(g.rows - size.h, (p.gy ?? 0) * 2));
+        const all = await getAllPlacements();
+        let fplane = plane, fgx = gx, fgy = gy;
+        if (!isAreaFree(all, map, p.id, plane, gx, gy, size.w, size.h)) {
+          const free = findFreeCell(all, map, f, plane)
+            || findFreeCell(all, map, f, plane === 'leftWall' ? 'rightWall' : 'leftWall');
+          if (free) {
+            fplane = free.plane;
+            fgx = free.gx;
+            fgy = free.gy;
+          }
+        }
+        const pt = cornerCellToXY(fplane, fgx, fgy, size.w, size.h);
+        await updatePlacement(p.id, { plane: fplane, gx: pt.gx, gy: pt.gy, x: pt.x, y: pt.y });
+      }
+    },
+  },
   // {
-  //   version: 6,
-  //   note: 'v6：placements 加 roomId，預設 room-1；warehouse 同步加 roomId',
+  //   version: 9,
+  //   note: 'v9：placements 加 roomId，預設 room-1；warehouse 同步加 roomId',
   //   migrate: async () => {
   //     const placements = await getAllPlacements();
   //     for (const p of placements) {

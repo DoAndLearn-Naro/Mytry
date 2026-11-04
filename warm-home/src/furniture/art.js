@@ -21,8 +21,10 @@ function iso(x, y, z) {
 function createPainter() {
   const parts = [];
   const defs = [];
+  let suspended = false; // ghost 模式：畫但不計入 bounds（光暈/蒸氣用）
   const bb = { x0: 1e9, y0: 1e9, x1: -1e9, y1: -1e9 };
   const track = (x, y) => {
+    if (suspended) return;
     if (x < bb.x0) bb.x0 = x;
     if (y < bb.y0) bb.y0 = y;
     if (x > bb.x1) bb.x1 = x;
@@ -33,6 +35,11 @@ function createPainter() {
 
   const api = {
     P: iso,
+    /** 包起來的繪製不計入外框（光/蒸氣會自然溢出框外） */
+    ghost(fn) {
+      suspended = true;
+      try { fn(); } finally { suspended = false; }
+    },
     poly(list, fill, stroke = 'none', sw = 1, opacity = 1) {
       list.forEach(([x, y]) => track(x, y));
       parts.push(`<polygon points="${pts(list)}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" opacity="${opacity}"/>`);
@@ -84,7 +91,9 @@ function createPainter() {
       const pad = 0.4;
       const vx = bb.x0 - pad, vy = bb.y0 - pad;
       const vw = bb.x1 - bb.x0 + pad * 2, vh = bb.y1 - bb.y0 + pad * 2;
-      return `<svg viewBox="${F(vx)} ${F(vy)} ${F(vw)} ${F(vh)}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${parts.join('')}</svg>`;
+      // data-bb = 本體邊界（check.mjs 用它驗腳縫：留白小且對稱＝落地）
+      const bbAttr = ` data-bb="${F(bb.x0)},${F(bb.y0)},${F(bb.x1)},${F(bb.y1)}"`;
+      return `<svg viewBox="${F(vx)} ${F(vy)} ${F(vw)} ${F(vh)}"${bbAttr} width="100%" height="100%" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${defs.length ? `<defs>${defs.join('')}</defs>` : ''}${parts.join('')}</svg>`;
     },
   };
   return api;
@@ -103,11 +112,11 @@ const DRAW = {
   /* 床 3×2：底座＋床墊＋棉被＋雙枕 */
   bed(p) {
     p.ground(2.5, 1.7, 2.9);
-    p.box(0, 0, 0.5, 5, 3.4, 0.9, WOOD_D);          // 床架
-    p.box(0.15, 0.15, 1.4, 4.7, 3.1, 0.7, WHITE);    // 床墊
-    p.box(0.15, 1.5, 2.1, 4.7, 1.75, 0.35, { top: '#C36C44', left: '#A8552F', right: '#7E3E20', edge: '#5D2812' }); // 棉被
-    p.box(0.5, 0.35, 2.1, 1.5, 0.9, 0.4, WHITE);      // 枕頭1
-    p.box(2.6, 0.35, 2.1, 1.5, 0.9, 0.4, WHITE);      // 枕頭2
+    p.box(0, 0, 0, 5, 3.4, 0.9, WOOD_D);             // 床架（落地，以前離地 0.5 會飄）
+    p.box(0.15, 0.15, 0.9, 4.7, 3.1, 0.7, WHITE);    // 床墊
+    p.box(0.15, 1.5, 1.6, 4.7, 1.75, 0.35, { top: '#C36C44', left: '#A8552F', right: '#7E3E20', edge: '#5D2812' }); // 棉被
+    p.box(0.5, 0.35, 1.6, 1.5, 0.9, 0.4, WHITE);      // 枕頭1
+    p.box(2.6, 0.35, 1.6, 1.5, 0.9, 0.4, WHITE);      // 枕頭2
     p.box(0, 0, 0, 5, 0.3, 1.6, WOOD_D);             // 床頭板
   },
   /* 沙發 2×1：椅座＋椅背＋扶手＋抱枕 */
@@ -148,7 +157,7 @@ const DRAW = {
   lamp(p) {
     p.ground(1, 1, 1.0);
     const g = p.P(1, 1, 3.4);
-    p.circle(g[0], g[1], 1.7, '#FFE9A8', 'none', 1, 0.28);
+    p.ghost(() => p.circle(g[0], g[1], 1.7, '#FFE9A8', 'none', 1, 0.28));
     p.box(0.4, 0.4, 0, 1.2, 1.2, 0.25, WOOD_D);
     p.box(0.85, 0.85, 0.25, 0.3, 0.3, 2.6, WOOD_D);
     const cx = 1, cy = 1;
@@ -180,7 +189,7 @@ const DRAW = {
     const h = p.P(b + 0.42, b + 0.1, 1.7);
     p.path(`M ${h[0]} ${h[1]} q 0.35 0.05 0.28 0.42 q -0.06 0.32 -0.3 0.3`, '#8D7B5F', 0.1, 'none', [h[0] - 0.1, h[1] - 0.1, h[0] + 0.5, h[1] + 0.9]);
     const st = p.P(b - 0.1, b, 2.0);
-    p.path(`M ${st[0]} ${st[1]} c -0.25 -0.3 0.25 -0.55 0 -0.85 c -0.25 -0.3 0.25 -0.55 0 -0.85`, '#B0BEC5', 0.09, 'none', [st[0] - 0.5, st[1] - 2.1, st[0] + 0.5, st[1] + 0.2]);
+    p.ghost(() => p.path(`M ${st[0]} ${st[1]} c -0.25 -0.3 0.25 -0.55 0 -0.85 c -0.25 -0.3 0.25 -0.55 0 -0.85`, '#B0BEC5', 0.09, 'none', [st[0] - 0.5, st[1] - 2.1, st[0] + 0.5, st[1] + 0.2]));
   },
   /* 搖椅 1×1：椅身＋弧形搖杆 */
   'rocking-chair'(p) {
@@ -264,6 +273,17 @@ export function furnitureArt(id) {
   const p = createPainter();
   draw(p);
   return p.svg();
+}
+
+/** 本體實測比例（寬÷高，供 rules.js 自動算 footprint） */
+const _aspectCache = {};
+export function artAspect(id) {
+  if (!_aspectCache[id]) {
+    const s = furnitureArt(id);
+    const m = s.match(/viewBox="([^"]+)"/)[1].split(' ').map(Number);
+    _aspectCache[id] = m[2] / m[3];
+  }
+  return _aspectCache[id];
 }
 
 /** 型錄/房間以外也可用：回傳某件的代表色（暖光/成就用） */

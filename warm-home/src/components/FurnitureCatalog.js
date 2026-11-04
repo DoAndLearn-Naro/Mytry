@@ -4,7 +4,7 @@
  * 3D 手繪小圖＋名牌，不再用 emoji 選家具。
  */
 
-import { furnitureArt } from '../modules/furnitureArt.js';
+import { furnitureArt } from '../furniture/index.js';
 import { isUnlocked } from '../modules/levels.js';
 
 export function FurnitureCatalog({ furnitureCatalog, furnitureMap, warehouse = [], playerLevel = 1, onPick, onTakeOut, onClose }) {

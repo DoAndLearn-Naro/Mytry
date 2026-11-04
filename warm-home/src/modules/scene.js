@@ -22,7 +22,7 @@ export const SCENE = { width: 800, height: 600 };
  * 避免 letterbox 錯位（v0.6.5 之前容器 3:4、畫布 800×600，家具全飄移）。
  * 範圍含高家具頂部空間（後排床頂約 y=-110）。
  */
-export const VIEW = { x: 244, y: -170, w: 460, h: 690 };
+export const VIEW = { x: 244, y: -150, w: 460, h: 690 };
 
 /** 畫布座標 → 容器百分比（FurnitureItem 定位用） */
 export function viewPct(x, y) {
@@ -42,8 +42,8 @@ export function viewXY(rect, clientX, clientY, offsetX = 0, offsetY = 0) {
 
 export const GRID = {
   floor: { cols: 10, rows: 5 },
-  leftWall: { cols: 5, rows: 3 },
-  rightWall: { cols: 10, rows: 3 },
+  leftWall: { cols: 5, rows: 4 },
+  rightWall: { cols: 10, rows: 4 },
 };
 
 /**
@@ -53,7 +53,7 @@ export const GRID = {
  * GRID 隨 setRoomLevel() 切換（讀取端零改動）；verify 可逐級檢查。
  */
 export const LEVEL_GRIDS = {
-  1: { floor: { cols: 10, rows: 5 }, leftWall: { cols: 5, rows: 3 }, rightWall: { cols: 10, rows: 3 } },
+  1: { floor: { cols: 10, rows: 5 }, leftWall: { cols: 5, rows: 4 }, rightWall: { cols: 10, rows: 4 } },
   2: { floor: { cols: 14, rows: 7 }, leftWall: { cols: 7, rows: 4 }, rightWall: { cols: 14, rows: 4 } },
   3: { floor: { cols: 20, rows: 10 }, leftWall: { cols: 10, rows: 5 }, rightWall: { cols: 20, rows: 5 } },
 };
@@ -114,8 +114,8 @@ export function rotatedGridSize(furniture, rotation = 0) {
  *   O   = (400,220) 後方角（兩牆與地板交會）
  *   R   = (288,144) 地板右緣（10 格）
  *   L   = (-144,72) 地板左緣（5 格）
- *   V   = (0,380)   牆高（3 格，每格約 127）
- *   TOP = (400,-160) 上方角
+ *   V   = (0,320)   牆高（2 格，每格 160）
+ *   TOP = (400,-100) 上方角
  * 每步格向量：R/10、L/5、左牆列 L/5、右牆列 R/10 —— 全部等長。
  * ============================================================ */
 
@@ -123,8 +123,8 @@ export const CORNER = {
   O: { x: 400, y: 220 },
   R: { x: 288, y: 144 },
   L: { x: -144, y: 72 },
-  V: { x: 0, y: 380 },
-  TOP: { x: 400, y: -160 },
+  V: { x: 0, y: 320 },
+  TOP: { x: 400, y: -100 },
 };
 
 export function floorCellCenter(gx, gy, gw = 1, gh = 1) {
