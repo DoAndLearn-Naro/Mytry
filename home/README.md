@@ -25,19 +25,34 @@ php -S localhost:8765
 
 ### 2. 部署到 GitHub Pages
 
+> **本專案已經接在母專案的 GitHub Actions 部署流程裡**，不需要另外設定。
+> 每次 push 到 `main`，`.github/workflows/deploy.yml` 會把本資料夾複製到 `dist/home/`
+> 並一起部署到 GitHub Pages。
+
 ```bash
 git add .
 git commit -m "feat: 溫馨小宅 PWA 初版"
-git branch -M main
-git remote add origin https://github.com/<你的帳號>/<repo>.git
-git push -u origin main
+git push
 ```
 
-再到 **Settings → Pages → Source: Deploy from a branch → main / (root)**。
-網址會是 `https://<帳號>.github.io/<repo>/`。
+線上網址：
 
-> `manifest.json` 與 `sw.js` 都用相對路徑，所以放在子目錄（`/<repo>/`）也能正常運作。
+```
+https://<帳號>.github.io/<repo>/home/
+```
+
+| 項目 | 值 |
+|---|---|
+| 部署位置 | `dist/home/`（隨母專案的 Actions 一起發佈） |
+| Pages Source | **GitHub Actions**（不是 `Deploy from a branch`） |
+| SW 註冊路徑 | `home/sw.js`，scope 自動落在 `/home/` |
+
+> `manifest.json` 與 `sw.js` 都用相對路徑，所以放在子目錄（`/<repo>/home/`）也能正常運作。
 > 專案已附帶 `.nojekyll`，避免 GitHub Pages 的 Jekyll 把點開頭的檔案忽略掉。
+
+> **想獨立用這個專案開新的 repo？** 把 `home/` 搬到新 repo 的根目錄，
+> 再到 **Settings → Pages → Source: Deploy from a branch → main / (root)** 即可，
+> 網址會變成 `https://<帳號>.github.io/<新repo>/`。
 
 ---
 

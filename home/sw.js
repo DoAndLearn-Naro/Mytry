@@ -8,7 +8,7 @@
  *   · 舊版本快取在 activate 階段清除
  * ========================================================================= */
 
-const CACHE_VERSION = 'warm-home-v2';
+const CACHE_VERSION = 'home-v1';
 const CORE_ASSETS = [
   './',
   './index.html',
