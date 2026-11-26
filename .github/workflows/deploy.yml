@@ -47,21 +47,38 @@ jobs:
       - name: Verify home layout (no browser needed)
         run: node home/tools/verify-layout.mjs
 
-      - name: Assemble dist (life-garden + warm-home + home + landing)
+      - name: Assemble dist (life-garden + warm-home + home + silver-city + landing)
         run: |
           mkdir -p dist/life-garden
           mkdir -p dist/warm-home
           mkdir -p dist/home
+          mkdir -p dist/silver-city
           cp -r life-garden/dist/. dist/life-garden/
           cp -r warm-home/dist/. dist/warm-home/
           # home/ 是 zero-build 靜態 PWA，原始碼就是部署檔，直接整包複製
           cp -r home/. dist/home/
+          # 銀髮生活城市 也是 zero-build 靜態 PWA（純 Vanilla ES Modules + IndexedDB）
+          cp -r "銀髮生活城市/." dist/silver-city/
           # 這些是開發用資料夾，不該出現在線上
           rm -rf dist/home/node_modules dist/home/shots dist/home/tools
           rm -f dist/home/package.json dist/home/package-lock.json
+          rm -rf dist/silver-city/tools
           cp shared/index.html dist/index.html
           # Pages 根目錄關掉 Jekyll，避免底線開頭檔被忽略
           touch dist/.nojekyll
+
+      - name: Verify silver-city (zero-build PWA)
+        run: |
+          cd "銀髮生活城市"
+          node tools/verify.mjs
+          cd ..
+          test -f dist/silver-city/manifest.json || (echo "❌ silver-city manifest 缺失" && exit 1)
+          test -f dist/silver-city/sw.js || (echo "❌ silver-city sw.js 缺失" && exit 1)
+          test -f dist/silver-city/js/main.js || (echo "❌ silver-city main.js 缺失" && exit 1)
+          test -f dist/silver-city/js/storage.js || (echo "❌ silver-city storage.js 缺失" && exit 1)
+          test -f dist/silver-city/icons/icon-192.png || (echo "❌ silver-city icon 缺失" && exit 1)
+          test -f dist/silver-city/index.html || (echo "❌ silver-city index.html 缺失" && exit 1)
+          echo "✅ silver-city 產物齊全"
 
       - name: Verify PWA artifacts (manifest + SW + icons)
         run: |

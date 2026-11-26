@@ -1,0 +1,530 @@
+/**
+ * storage.js — 銀髮生活城市：唯一資料存取層（IndexedDB）
+ * ---------------------------------------------------------------------------
+ * ★ 全專案只有這個檔案可以碰 indexedDB。其他模組一律透過這裡的 API 存取。
+ *
+ * Stores（8 個）：
+ *   logs            每一筆生活紀錄
+ *   grid            5×5 棋盤上的建築（複合主鍵 ['row','col']）
+ *   presets         歷史快捷項目 + 藥品方案
+ *   progressBuffer  當日進度緩衝（複合主鍵 ['dateKey','type']）
+ *   friends         朋友 NPC
+ *   warehouse       待放置建築
+ *   collection      已退休的 Lv.4 永久收藏
+ *   meta            金幣、設定、里程碑、schema 版本
+ *
+ * 完整 schema 見 DATA_SCHEMA.md。
+ * ========================================================================= */
+
+import { APP } from './config.js';
+import { localDateKey } from './date.js';
+
+export const STORES = {
+  LOGS: 'logs',
+  GRID: 'grid',
+  PRESETS: 'presets',
+  PROGRESS: 'progressBuffer',
+  FRIENDS: 'friends',
+  WAREHOUSE: 'warehouse',
+  COLLECTION: 'collection',
+  META: 'meta',
+};
+
+/** 匯出時的 store 順序（固定，方便 diff） */
+export const STORE_ORDER = [
+  STORES.LOGS, STORES.GRID, STORES.PRESETS, STORES.PROGRESS,
+  STORES.FRIENDS, STORES.WAREHOUSE, STORES.COLLECTION, STORES.META,
+];
+
+let _dbPromise = null;
+
+/* ---------------------------------------------------------------------------
+   開啟資料庫
+   ------------------------------------------------------------------------- */
+export function getDB() {
+  if (_dbPromise) return _dbPromise;
+  _dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(APP.dbName, APP.schemaVersion);
+
+    req.onupgradeneeded = (event) => {
+      const db = req.result;
+      const tx = req.transaction;
+
+      /** 已存在就取用，不存在就建立 */
+      const ensure = (name, options, build) => {
+        let store;
+        if (db.objectStoreNames.contains(name)) {
+          store = tx.objectStore(name);
+        } else {
+          store = db.createObjectStore(name, options);
+        }
+        if (build) build(store, db);
+        return store;
+      };
+
+      /** 索引已存在就不重建（避免 upgrade 報錯） */
+      const index = (store, name, keyPath, options) => {
+        if (!store.indexNames.contains(name)) store.createIndex(name, keyPath, options);
+      };
+
+      ensure(STORES.LOGS, { keyPath: 'id', autoIncrement: true }, (s) => {
+        index(s, 'by_date', 'dateKey');
+        index(s, 'by_type', 'type');
+        index(s, 'by_type_date', ['type', 'dateKey']);
+        index(s, 'by_time', 'time_stamp');
+        index(s, 'by_type_time', ['type', 'time_stamp']);
+      });
+
+      ensure(STORES.GRID, { keyPath: ['row', 'col'] }, (s) => {
+        index(s, 'by_type_level', ['type', 'level']);
+        index(s, 'by_level', 'level');
+        index(s, 'by_placed', 'placedAt');
+      });
+
+      ensure(STORES.PRESETS, { keyPath: 'id', autoIncrement: true }, (s) => {
+        index(s, 'by_type_name', ['type', 'normalizedName']);
+        index(s, 'by_type_count', ['type', 'count']);
+        index(s, 'by_type_dailyCount', ['type', 'dailyCount']);
+      });
+
+      ensure(STORES.PROGRESS, { keyPath: ['dateKey', 'type'] }, (s) => {
+        index(s, 'by_date', 'dateKey');
+        index(s, 'by_type_date', ['type', 'dateKey']);
+      });
+
+      ensure(STORES.FRIENDS, { keyPath: 'id' }, (s) => {
+        index(s, 'by_unlocked', 'unlocked');
+      });
+
+      ensure(STORES.WAREHOUSE, { keyPath: 'id', autoIncrement: true }, (s) => {
+        index(s, 'by_placed', 'placed');
+      });
+
+      ensure(STORES.COLLECTION, { keyPath: 'id', autoIncrement: true });
+
+      ensure(STORES.META, { keyPath: 'key' });
+    };
+
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => db.close();
+      resolve(db);
+    };
+    req.onerror = () => reject(req.error);
+    req.onblocked = () => reject(new Error('IndexedDB 升級被其他分頁阻擋，請關閉其他分頁後重試。'));
+  });
+  return _dbPromise;
+}
+
+/* ---------------------------------------------------------------------------
+   交易封裝
+   ------------------------------------------------------------------------- */
+/**
+ * 執行一個交易。
+ * @param {string|string[]} storeNames
+ * @param {'readonly'|'readwrite'} mode
+ * @param {(stores: object) => any} work 同步函式；回傳值會在交易完成後 resolve
+ * @returns {Promise<any>}
+ */
+export function runTx(storeNames, mode, work) {
+  const names = Array.isArray(storeNames) ? storeNames : [storeNames];
+  return getDB().then((db) => new Promise((resolve, reject) => {
+    let t;
+    try {
+      t = db.transaction(names, mode);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+    const stores = {};
+    for (const n of names) stores[n] = t.objectStore(n);
+
+    let result;
+    let failed = null;
+    try {
+      const r = work(stores);
+      if (r && typeof r.then === 'function') {
+        r.then((v) => { result = v; }, (e) => { failed = e; });
+      } else {
+        result = r;
+      }
+    } catch (err) {
+      failed = err;
+      try { t.abort(); } catch { /* 已在中止中 */ }
+    }
+
+    t.oncomplete = () => (failed ? reject(failed) : resolve(result));
+    t.onerror = () => reject(failed || t.error);
+    t.onabort = () => reject(failed || t.error || new Error('交易被中止'));
+  }));
+}
+
+/** 把一個 request 包成 Promise */
+function reqP(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   meta / profile / settings
+   ------------------------------------------------------------------------- */
+export async function getMeta(key, fallback = null) {
+  const row = await runTx(STORES.META, 'readonly', (s) => reqP(s[STORES.META].get(key)));
+  return row ? row.value : fallback;
+}
+
+export async function setMeta(key, value) {
+  await runTx(STORES.META, 'readwrite', (s) => reqP(s[STORES.META].put({ key, value })));
+  return value;
+}
+
+const DEFAULT_PROFILE = {
+  coins: 0,
+  totalEarned: 0,
+  lastActiveDateKey: null,
+  installedAt: 0,
+  schemaVersion: APP.schemaVersion,
+};
+
+export async function getProfile() {
+  const p = await getMeta('profile', null);
+  return { ...DEFAULT_PROFILE, ...(p || {}) };
+}
+
+/** 更新 profile（淺合併） */
+export async function updateProfile(patch) {
+  const cur = await getProfile();
+  const next = { ...cur, ...patch };
+  await setMeta('profile', next);
+  return next;
+}
+
+/** 加金幣。回傳新的 { coins, totalEarned } */
+export async function addCoins(amount) {
+  return runTx(STORES.META, 'readwrite', async (s) => {
+    const cur = await reqP(s[STORES.META].get('profile'));
+    const profile = { ...DEFAULT_PROFILE, ...(cur ? cur.value : {}) };
+    const gain = Math.max(0, Number(amount) || 0);
+    profile.coins = Math.max(0, (Number(profile.coins) || 0) + gain);
+    profile.totalEarned = Math.max(0, (Number(profile.totalEarned) || 0) + gain);
+    await reqP(s[STORES.META].put({ key: 'profile', value: profile }));
+    return { coins: profile.coins, totalEarned: profile.totalEarned };
+  });
+}
+
+export async function getSettings() {
+  return getMeta('settings', { soundOn: true, voiceOn: true, showTutorial: true });
+}
+
+export async function updateSettings(patch) {
+  const cur = await getSettings();
+  const next = { ...cur, ...patch };
+  await setMeta('settings', next);
+  return next;
+}
+
+/* ---------------------------------------------------------------------------
+   logs
+   ------------------------------------------------------------------------- */
+/** 新增一筆紀錄。回傳含 id 的完整紀錄 */
+export async function addLog(log) {
+  const now = Date.now();
+  const record = {
+    type: log.type,
+    itemName: log.itemName,
+    normalizedName: log.normalizedName ?? log.itemName,
+    amount: log.amount ?? null,
+    note: log.note ?? '',
+    time_stamp: log.time_stamp ?? now,
+    dateKey: log.dateKey ?? localDateKey(new Date(log.time_stamp ?? now)),
+    source: log.source ?? 'manual',
+    counted: log.counted !== false,
+    isDuplicateGuard: Boolean(log.isDuplicateGuard),
+    createdAt: now,
+  };
+  const id = await runTx(STORES.LOGS, 'readwrite', (s) => reqP(s[STORES.LOGS].add(record)));
+  return { ...record, id };
+}
+
+export async function getLogsByDate(dateKey) {
+  const rows = await runTx(STORES.LOGS, 'readonly', (s) =>
+    reqP(s[STORES.LOGS].index('by_date').getAll(dateKey)));
+  return rows.sort((a, b) => b.time_stamp - a.time_stamp);
+}
+
+export async function getLogsByType(type, limit = 100) {
+  const rows = await runTx(STORES.LOGS, 'readonly', (s) =>
+    reqP(s[STORES.LOGS].index('by_type').getAll(type)));
+  return rows.sort((a, b) => b.time_stamp - a.time_stamp).slice(0, limit);
+}
+
+/**
+ * ★ 防呆核心：取「同大類」最近一筆已儲存紀錄。
+ * 用 'by_type_time' 索引 + 反向游標 → 直接拿到最新一筆。
+ */
+export async function getLastLogOfType(type) {
+  return runTx(STORES.LOGS, 'readonly', (s) => new Promise((resolve, reject) => {
+    const range = IDBKeyRange.bound([type, -Infinity], [type, Infinity]);
+    const req = s[STORES.LOGS].index('by_type_time').openCursor(range, 'prev');
+    req.onsuccess = () => resolve(req.result ? req.result.value : null);
+    req.onerror = () => reject(req.error);
+  }));
+}
+
+export async function deleteLog(id) {
+  await runTx(STORES.LOGS, 'readwrite', (s) => reqP(s[STORES.LOGS].delete(id)));
+  return true;
+}
+
+export async function getAllLogs() {
+  return runTx(STORES.LOGS, 'readonly', (s) => reqP(s[STORES.LOGS].getAll()));
+}
+
+/* ---------------------------------------------------------------------------
+   progressBuffer
+   ------------------------------------------------------------------------- */
+export async function getProgress(dateKey, type) {
+  const row = await runTx(STORES.PROGRESS, 'readonly', (s) =>
+    reqP(s[STORES.PROGRESS].get([dateKey, type])));
+  return row || null;
+}
+
+export async function getProgressByDate(dateKey) {
+  const rows = await runTx(STORES.PROGRESS, 'readonly', (s) =>
+    reqP(s[STORES.PROGRESS].index('by_date').getAll(dateKey)));
+  return rows;
+}
+
+export async function putProgress(row) {
+  await runTx(STORES.PROGRESS, 'readwrite', (s) => reqP(s[STORES.PROGRESS].put(row)));
+  return row;
+}
+
+export async function putProgressMany(rows) {
+  await runTx(STORES.PROGRESS, 'readwrite', (s) =>
+    Promise.all(rows.map((r) => reqP(s[STORES.PROGRESS].put(r)))));
+  return rows;
+}
+
+/** 刪除 dateKey 之前的進度列（保留 30 天） */
+export async function pruneProgress(beforeDateKey) {
+  return runTx(STORES.PROGRESS, 'readwrite', (s) => new Promise((resolve, reject) => {
+    const range = IDBKeyRange.upperBound(beforeDateKey, true);
+    const req = s[STORES.PROGRESS].index('by_date').openCursor(range);
+    let removed = 0;
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (!cursor) { resolve(removed); return; }
+      cursor.delete();
+      removed += 1;
+      cursor.continue();
+    };
+    req.onerror = () => reject(req.error);
+  }));
+}
+
+/* ---------------------------------------------------------------------------
+   presets（含藥品方案）
+   ------------------------------------------------------------------------- */
+/**
+ * 取某類別的所有 preset。
+ *
+ * ★ 注意：`by_type_name` 是**複合索引** `['type', 'normalizedName']`，
+ *   不能用 `getAll(type)`（單一 key 對複合索引不合法）。
+ *   要用「範圍」把 type 固定、第一個欄位用 [type] 起、['type', []] 訖
+ *   （IndexedDB 的 key 排序中，陣列排在字串之後，所以 [type, []] 會涵蓋所有字串）。
+ */
+export async function getPresetsByType(type) {
+  const range = IDBKeyRange.bound([type], [type, []], false, false);
+  const rows = await runTx(STORES.PRESETS, 'readonly', (s) =>
+    reqP(s[STORES.PRESETS].index('by_type_name').getAll(range)));
+  return rows;
+}
+
+/** 找一筆 preset（by type + normalizedName） */
+export async function findPreset(type, normalizedName) {
+  const row = await runTx(STORES.PRESETS, 'readonly', (s) =>
+    reqP(s[STORES.PRESETS].index('by_type_name').get([type, normalizedName])));
+  return row || null;
+}
+
+/** 新增或更新一筆 preset */
+export async function putPreset(preset) {
+  const id = await runTx(STORES.PRESETS, 'readwrite', (s) => reqP(s[STORES.PRESETS].put(preset)));
+  return { ...preset, id };
+}
+
+export async function getAllPresets() {
+  return runTx(STORES.PRESETS, 'readonly', (s) => reqP(s[STORES.PRESETS].getAll()));
+}
+
+/* ---------------------------------------------------------------------------
+   warehouse（待放置建築）
+   ------------------------------------------------------------------------- */
+export async function addWarehouseItem(item) {
+  const record = {
+    type: item.type,
+    level: item.level ?? 1,
+    grantedAt: item.grantedAt ?? Date.now(),
+    sourceLogId: item.sourceLogId ?? null,
+    // ★ 0 = 待放置 / 1 = 已放置。
+    //   IndexedDB 的 key 不能是 boolean（會丟 DataError），所以用數字。
+    placed: 0,
+  };
+  const id = await runTx(STORES.WAREHOUSE, 'readwrite', (s) => reqP(s[STORES.WAREHOUSE].add(record)));
+  return { ...record, id };
+}
+
+export async function getPendingWarehouse() {
+  const rows = await runTx(STORES.WAREHOUSE, 'readonly', (s) =>
+    reqP(s[STORES.WAREHOUSE].index('by_placed').getAll(0)));
+  return rows.sort((a, b) => a.grantedAt - b.grantedAt);
+}
+
+export async function markWarehousePlaced(id) {
+  const cur = await runTx(STORES.WAREHOUSE, 'readonly', (s) => reqP(s[STORES.WAREHOUSE].get(id)));
+  if (!cur) return null;
+  const next = { ...cur, placed: 1, placedAt: Date.now() };
+  await runTx(STORES.WAREHOUSE, 'readwrite', (s) => reqP(s[STORES.WAREHOUSE].put(next)));
+  return next;
+}
+
+/* ---------------------------------------------------------------------------
+   collection（已退休的 Lv.4 永久收藏）
+   ------------------------------------------------------------------------- */
+export async function addCollectionItem(item) {
+  const record = {
+    type: item.type,
+    level: item.level ?? 4,
+    retiredAt: item.retiredAt ?? Date.now(),
+    coinReward: item.coinReward ?? 0,
+    sourceLogId: item.sourceLogId ?? null,
+  };
+  const id = await runTx(STORES.COLLECTION, 'readwrite', (s) => reqP(s[STORES.COLLECTION].add(record)));
+  return { ...record, id };
+}
+
+export async function getCollection() {
+  return runTx(STORES.COLLECTION, 'readonly', (s) => reqP(s[STORES.COLLECTION].getAll()));
+}
+
+/* ---------------------------------------------------------------------------
+   friends
+   ------------------------------------------------------------------------- */
+export async function getFriends() {
+  return runTx(STORES.FRIENDS, 'readonly', (s) => reqP(s[STORES.FRIENDS].getAll()));
+}
+
+export async function getUnlockedFriends() {
+  // ★ IndexedDB 的 key 不能是 boolean → unlocked 用 0/1 表示
+  const rows = await runTx(STORES.FRIENDS, 'readonly', (s) =>
+    reqP(s[STORES.FRIENDS].index('by_unlocked').getAll(1)));
+  return rows;
+}
+
+export async function putFriend(friend) {
+  await runTx(STORES.FRIENDS, 'readwrite', (s) => reqP(s[STORES.FRIENDS].put(friend)));
+  return friend;
+}
+
+/* ---------------------------------------------------------------------------
+   grid（Phase 2 使用；Phase 1 先建好表）
+   ------------------------------------------------------------------------- */
+export async function getGrid() {
+  return runTx(STORES.GRID, 'readonly', (s) => reqP(s[STORES.GRID].getAll()));
+}
+
+export async function putGridCell(cell) {
+  await runTx(STORES.GRID, 'readwrite', (s) => reqP(s[STORES.GRID].put(cell)));
+  return cell;
+}
+
+/* ---------------------------------------------------------------------------
+   匯出 / 匯入
+   ------------------------------------------------------------------------- */
+/** 匯出整個資料庫為可攜 JSON */
+export async function exportAll() {
+  const stores = {};
+  const counts = {};
+  for (const name of STORE_ORDER) {
+    const rows = await runTx(name, 'readonly', (s) => reqP(s[name].getAll()));
+    stores[name] = rows;
+    counts[name] = rows.length;
+  }
+  return {
+    format: APP.exportFormat,
+    schemaVersion: APP.schemaVersion,
+    exportedAt: Date.now(),
+    app: { name: APP.name, version: APP.version },
+    counts,
+    stores,
+  };
+}
+
+/**
+ * 匯入備份。
+ * @param {object} data 匯出檔案的內容
+ * @param {'replace'|'merge'} mode
+ */
+export async function importAll(data, mode = 'replace') {
+  if (!data || data.format !== APP.exportFormat) {
+    throw new Error('這不是「銀髮生活城市」的備份檔案。');
+  }
+  if (Number(data.schemaVersion) > APP.schemaVersion) {
+    throw new Error('這個備份檔是新版建立的，請先更新 App 再匯入。');
+  }
+  const stores = data.stores || {};
+
+  await runTx(STORE_ORDER, 'readwrite', async (s) => {
+    if (mode === 'replace') {
+      for (const name of STORE_ORDER) {
+        await reqP(s[name].clear());
+      }
+    }
+    for (const name of STORE_ORDER) {
+      const rows = Array.isArray(stores[name]) ? stores[name] : [];
+      for (const row of rows) {
+        if (mode === 'merge' && name === STORES.LOGS && row.id != null) {
+          const exists = await reqP(s[name].get(row.id));
+          if (exists) continue;   // 合併模式以 id 去重
+        }
+        try {
+          await reqP(s[name].put(row));
+        } catch (err) {
+          // autoIncrement 的 store 在匯入時 id 衝突 → 讓 DB 重新編號
+          const copy = { ...row };
+          delete copy.id;
+          await reqP(s[name].put(copy));
+        }
+      }
+    }
+  });
+
+  return true;
+}
+
+/** 清空所有資料（設定頁的「清除全部資料」） */
+export async function clearAll() {
+  await runTx(STORE_ORDER, 'readwrite', async (s) => {
+    for (const name of STORE_ORDER) {
+      await reqP(s[name].clear());
+    }
+  });
+  return true;
+}
+
+/**
+ * 請求持久化儲存（避免瀏覽器在空間不足時自動清除）。
+ * @returns {Promise<boolean>} 是否已取得持久化權限
+ */
+export async function requestPersistence() {
+  try {
+    if (navigator.storage && navigator.storage.persist) {
+      if (await navigator.storage.persisted()) return true;
+      return await navigator.storage.persist();
+    }
+  } catch { /* 不支援就略過 */ }
+  return false;
+}

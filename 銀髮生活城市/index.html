@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>銀髮生活城市｜長者生活紀錄與城市養成</title>
+<meta name="description" content="給長者的生活紀錄 PWA：喝水、吃藥、記帳、運動、聊天、保健，完成日常小事就能養出屬於自己的 5×5 生活城市。純本地儲存、離線可用。" />
+<meta name="theme-color" content="#f5f1ee" />
+
+<!-- PWA -->
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="icons/icon-192.png" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="銀髮城市" />
+
+<link rel="stylesheet" href="css/base.css" />
+<link rel="stylesheet" href="css/layout.css" />
+<link rel="stylesheet" href="css/components.css" />
+</head>
+<body>
+
+<!-- ============ 開機畫面 ============ -->
+<div id="boot-screen" class="boot" role="status" aria-live="polite">
+  <div class="boot__card">
+    <div class="boot__icon" aria-hidden="true">🏙️</div>
+    <p class="boot__title">銀髮生活城市</p>
+    <p class="boot__text" id="boot-text">正在整理今天的紀錄…</p>
+  </div>
+</div>
+
+<div class="app">
+
+  <!-- ============ 頂列 ============ -->
+  <header class="topbar" role="banner">
+    <div class="topbar__row">
+      <div class="topbar__brand">
+        <span class="topbar__logo" aria-hidden="true">🏙️</span>
+        <div class="topbar__brandtext">
+          <span class="topbar__appname">銀髮生活城市</span>
+          <span class="topbar__today" id="today-label">—</span>
+        </div>
+      </div>
+
+      <div class="topbar__stats">
+        <span class="topbar__stat" id="warehouse-label" hidden></span>
+        <span class="topbar__stat" id="coin-label">🪙 0</span>
+        <button class="iconbtn" id="btn-sound" type="button" aria-pressed="true"
+                title="開關音效" aria-label="開關音效">
+          <span aria-hidden="true" id="sound-icon">🔊</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ============ 主內容 ============ -->
+  <main class="main">
+    <div class="main__intro">
+      <h1>今天要記錄什麼呢？</h1>
+      <p>按一下下面的按鈕就好，完成了就會養出城市裡的建築喔！</p>
+    </div>
+
+    <!-- 六大類別（由 js/ui.js 動態產生） -->
+    <div class="category-list" id="category-list"></div>
+
+    <p class="foot">
+      資料只存在這支手機裡，沒有上傳到任何地方。<br />
+      隨時可以離線使用。
+    </p>
+  </main>
+</div>
+
+<!-- ============ 記錄 Modal ============ -->
+<div class="modal" id="record-modal" role="dialog" aria-modal="true"
+     aria-labelledby="record-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="record-title">記錄</h2>
+      <button class="modal__close" type="button" data-close="record-modal"
+              aria-label="關閉記錄視窗">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <p class="rec-progress" id="record-progress">—</p>
+
+      <!-- 一點即成 -->
+      <div class="rec-quick" id="record-quick"></div>
+
+      <!-- 手動輸入 -->
+      <div class="field">
+        <label class="field__label" for="record-input" id="record-input-label">名稱</label>
+        <input class="field__input" id="record-input" type="text"
+               autocomplete="off" enterkeyhint="done" placeholder="" />
+      </div>
+
+      <!-- 藥局專屬：登記新藥 -->
+      <div class="rec-group" id="record-btn-new-med-wrap" hidden>
+        <button class="btn btn--soft btn--block" id="record-btn-new-med" type="button">
+          💊 登記新藥（設定每天幾次、吃幾天）
+        </button>
+      </div>
+
+      <!-- 藥局專屬：手動微調今日次數 -->
+      <div class="rec-group" id="target-row" hidden>
+        <p class="rec-group__title">今天要吃幾次藥？</p>
+        <div class="rec-target" id="target-buttons"></div>
+      </div>
+
+      <!-- 最近紀錄 -->
+      <div class="rec-group">
+        <p class="rec-group__title">最近記過</p>
+        <div class="rec-history" id="record-history"></div>
+      </div>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="record-btn-save" type="button">
+        ✅ 確認記錄
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 防呆確認 Modal（30 / 240 分鐘分流） ============ -->
+<div class="modal" id="dedupe-modal" role="dialog" aria-modal="true"
+     aria-labelledby="dedupe-title" aria-describedby="dedupe-text" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="dedupe-title">等等，好像剛剛記過了！</h2>
+    </header>
+
+    <div class="modal__body">
+      <p class="dedupe__text" id="dedupe-text">—</p>
+    </div>
+
+    <footer class="modal__foot">
+      <div class="dedupe__actions">
+        <button class="btn btn--good btn--block" id="dedupe-primary" type="button">
+          💊 不同的新藥物/新事件
+        </button>
+        <button class="btn btn--ghost btn--block" id="dedupe-cancel" type="button">
+          ❌ 不小心按錯了
+        </button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 藥品清單 Modal（吃另一種藥） ============ -->
+<div class="modal" id="med-pick-modal" role="dialog" aria-modal="true"
+     aria-labelledby="med-pick-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="med-pick-title">💊 吃另一種藥</h2>
+      <button class="modal__close" type="button" data-close="med-pick-modal"
+              aria-label="關閉藥品清單">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <p class="empty">選擇您要記錄的藥品：</p>
+      <div class="rec-quick" id="med-pick-list"></div>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="med-pick-new" type="button">
+        ➕ 登記新藥
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 藥品方案設定 Modal ============ -->
+<div class="modal" id="med-setup-modal" role="dialog" aria-modal="true"
+     aria-labelledby="med-setup-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="med-setup-title">💊 登記新藥</h2>
+      <button class="modal__close" type="button" data-close="med-setup-modal"
+              aria-label="關閉藥品設定">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <div class="field">
+        <label class="field__label" for="med-setup-name">藥品名稱</label>
+        <input class="field__input" id="med-setup-name" type="text"
+               autocomplete="off" enterkeyhint="done" placeholder="例如：降血壓藥" />
+      </div>
+
+      <div class="field">
+        <span class="field__label">這是什麼藥？</span>
+        <div class="rec-target">
+          <button class="btn btn--step is-on" id="med-setup-short" type="button">
+            📋 短期處方（吃幾天就好）
+          </button>
+          <button class="btn btn--step" id="med-setup-long" type="button">
+            ♾️ 長期藥（天天都要吃）
+          </button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field__label">每天要吃幾次？</span>
+        <div class="rec-target" id="med-setup-daily"></div>
+      </div>
+
+      <div class="field" id="med-setup-course-field">
+        <span class="field__label">要吃幾天？</span>
+        <div class="rec-target" id="med-setup-course"></div>
+      </div>
+
+      <label class="switch" id="med-setup-bedtime-wrap">
+        <input class="switch__box" id="med-setup-bedtime" type="checkbox" />
+        <span class="switch__text">🌙 含睡前（每天多一次）</span>
+      </label>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="med-setup-save" type="button">
+        💾 儲存
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 獲得建築 Modal ============ -->
+<div class="modal" id="reward-modal" role="dialog" aria-modal="true"
+     aria-labelledby="reward-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel modal__panel--sm">
+    <div class="modal__body reward">
+      <div class="reward__icon" id="reward-icon" aria-hidden="true">🏙️</div>
+      <h2 class="reward__title" id="reward-title">獲得建築！</h2>
+      <p class="reward__text" id="reward-text">—</p>
+      <button class="btn btn--primary btn--block" id="reward-btn-ok" type="button">
+        👌 好的
+      </button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ Toast ============ -->
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<!-- 螢幕閱讀器播報區 -->
+<div class="sr-only" id="live-region" role="status" aria-live="polite"></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
