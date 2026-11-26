@@ -67,13 +67,17 @@
   justify-content: space-between;
   gap: 10px;
 }
+.topbar__row--stats {
+  margin-top: 8px;
+  flex-wrap: wrap;
+}
 .topbar__brand {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
-.topbar__logo { font-size: 2rem; line-height: 1; }
+.topbar__logo { font-size: 2rem; line-height: 1; flex-shrink: 0; }
 .topbar__brandtext { min-width: 0; }
 .topbar__appname {
   display: block;
@@ -88,11 +92,18 @@
   color: var(--c-ink-soft);
   white-space: nowrap;
 }
-.topbar__stats {
+.topbar__buttons {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+}
+.topbar__stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
 }
 .topbar__stat {
   font-size: var(--fs-note);
@@ -103,6 +114,18 @@
   white-space: nowrap;
 }
 .topbar__stat--warehouse { color: var(--c-brand-dark); }
+
+/* 城市稱號 */
+.topbar__title {
+  font-size: var(--fs-note);
+  font-weight: 800;
+  color: var(--c-milestone);
+  background: #fff6dd;
+  border-radius: var(--radius-pill);
+  padding: 6px 14px;
+  white-space: nowrap;
+}
+.topbar__title[hidden] { display: none; }
 
 .iconbtn {
   min-width: var(--tap-min);

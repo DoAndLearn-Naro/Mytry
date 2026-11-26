@@ -404,7 +404,7 @@
   position: fixed;
   left: 0;
   right: 0;
-  top: 84px;                 /* 緊接在 sticky 頂列下方 */
+  top: calc(var(--topbar-h, 130px) + 8px);   /* ★ 緊接在頂列下方（高度由 JS 量測） */
   z-index: 50;                /* ★ 低於 Modal(60)：開著視窗時不要蓋住視窗標題 */
   max-width: none;
   margin: 0 auto;

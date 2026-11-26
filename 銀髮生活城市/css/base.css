@@ -73,6 +73,12 @@ body {
 h1, h2, h3, p, ul, ol, figure { margin: 0; }
 ul, ol { padding: 0; list-style: none; }
 
+/* ★ [hidden] 必須真的隱藏
+   很多元件有明確的 display（.btn 是 inline-flex、.city__banner 是 flex…），
+   會蓋掉瀏覽器預設的 [hidden] { display: none }，造成「隱藏了卻還看得到」。
+   這裡全域強制處理，避免到處踩雷。 */
+[hidden] { display: none !important; }
+
 button, input, select, textarea {
   font-family: inherit;
   font-size: inherit;

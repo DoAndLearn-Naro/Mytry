@@ -30,31 +30,38 @@ php -S localhost:8765
 
 ```
 銀髮生活城市/
-├── index.html              主畫面：六大按鈕 + 所有 Modal 骨架
+├── index.html              主畫面：六大按鈕 + 5×5 城市 + 所有 Modal
 ├── manifest.json           PWA 設定（加入主畫面）
-├── sw.js                   Service Worker（離線快取）
+├── sw.js                   Service Worker（App Shell 預快取 + 主題圖 lazy cache）
 ├── css/
 │   ├── base.css            設計 tokens、字體階梯、對比色票
-│   ├── layout.css          App Shell 版面
-│   └── components.css      按鈕 / 進度條 / Modal / Toast
+│   ├── layout.css          App Shell 版面（頂列兩排）
+│   ├── components.css      按鈕 / 進度條 / Modal / Toast
+│   └── city.css            棋盤、建築詳情、主題館、朋友
 ├── js/
 │   ├── main.js             啟動流程
-│   ├── config.js           ★ 唯一設定來源（類別、閾值、冷卻、建築、金幣、里程碑）
+│   ├── config.js           ★ 唯一設定來源（類別 / 閾值 / 冷卻 / ★THEMES / 建築 / 金幣 / 里程碑）
 │   ├── storage.js          ★ 唯一資料存取層（IndexedDB）
 │   ├── date.js             本地日期工具（避開 UTC 偏移）
 │   ├── buffer.js           進度緩衝：達標、跨日、動態 target
 │   ├── dedupe.js           分流防呆冷卻（藥局 240 分 / 其餘 30 分）
 │   ├── presets.js          歷史快捷 + 藥品方案（療程）
+│   ├── grid.js             棋盤：放置、鏈式合併、拆除、退休
+│   ├── theme.js            ★ 主題包：切換 / 購買
+│   ├── friends.js          朋友 NPC 初始化與解鎖
+│   ├── milestones.js       累計金幣里程碑
 │   ├── audio.js            WebAudio 合成音效
 │   └── ui.js               渲染層
-├── assets/buildings/       ★ 美術資產包（24 張，Emoji Fallback 保底）
+├── assets/buildings/
+│   ├── kinmen/             主題：金門風華（免費預設）24 張 PNG
+│   └── classic/            主題：溫馨小鎮（150 金幣）24 張 PNG
 ├── icons/                  PWA 圖示
 ├── tools/
-│   ├── verify.mjs          ★ 零相依機械驗收（82 項）
+│   ├── verify.mjs          ★ 零相依機械驗收（127 項）
 │   └── make_icons.py       產生 PNG 圖示（需要 Pillow）
 ├── AGENTS.md               開發鐵律與驗收標準
 ├── PLAN.md                 三階段計劃 + 流程圖
-└── DATA_SCHEMA.md          IndexedDB schema + 建築目錄
+└── DATA_SCHEMA.md          IndexedDB schema + 主題包 + 建築目錄
 ```
 
 ---
@@ -77,7 +84,7 @@ php -S localhost:8765
 
 ### 2. 分流防呆冷卻
 
-同一大別在冷卻期內再記錄，會跳出**大字體**確認視窗：
+同一大類在冷卻期內再記錄，會跳出**大字體**確認視窗：
 
 - **一般類別**：「不同的新藥物/新事件」→ 儲存**並計入進度**；「不小心按錯了」→ 完全丟棄。
 - **藥局（4 小時）**：「吃另一種藥」→ 可從**藥品清單**選取或登記新藥，
@@ -94,6 +101,25 @@ php -S localhost:8765
 
 每顆大按鈕下方直接列出該類別**前 3 個最常記錄的項目**，點一下即完成，不需要打字。
 
+### 5. ★ 5×5 城市養成
+
+- 點空地放置建築；「🤝 自動合併」可**鏈式**合併（4 棟 Lv.1 → 1 棟 Lv.3）。
+- 點建築 → **220px 放大詳情** + 主題在地化名稱。
+- 「🧹 拆除」不退費（二次確認）；Lv.4 可「💰 退休」→ +500 金幣 + 永久收藏（🏆 收藏圖鑑）。
+
+### 6. ★ 主題包與雙軌金幣
+
+| 欄位 | 意義 | 會不會減少 |
+|---|---|---|
+| `coins` | 可花費金幣（主題館餘額） | ★ 會 |
+| `totalCoins` | 歷史累計金幣 | ★ **永遠不會** |
+
+- 主題館只賣**永久主題外觀**（`kinmen` 免費、`classic` 150 金幣），不賣消耗品。
+- 購買有**大字體防誤觸確認視窗**；扣 `coins` 與寫入 `unlockedThemes` 在**同一個交易**。
+- 里程碑（城市稱號 200 / 600 / 1500）一律看 **`totalCoins`** → 買主題不會讓成就倒退。
+- **外觀與資料徹底解耦**：資料庫只存 `{ type, level }`，
+  圖片與名稱由 `config.js` 的 `THEMES` 即時推導 → 切換主題**不重整頁面**。
+
 ---
 
 ## 資料儲存
@@ -103,13 +129,13 @@ php -S localhost:8765
 | Store | 內容 |
 |---|---|
 | `logs` | 每一筆生活紀錄（含 `time_stamp`、`counted`） |
-| `grid` | 5×5 棋盤上的建築（Phase 2） |
+| `grid` | 5×5 棋盤上的建築（只存 `{type, level}`） |
 | `presets` | 歷史快捷項目 + 藥品方案 |
 | `progressBuffer` | 當日進度緩衝（`current_count` / `target` / `granted`） |
-| `friends` | 朋友 NPC（Phase 2） |
-| `warehouse` | 待放置建築（Phase 2） |
-| `collection` | 已退休的 Lv.4 永久收藏（Phase 2） |
-| `meta` | 金幣、設定、里程碑 |
+| `friends` | 朋友 NPC |
+| `warehouse` | 待放置建築 |
+| `collection` | 已退休的 Lv.4 永久收藏 |
+| `meta` | 金幣（雙軌）、設定、里程碑、主題狀態 |
 
 > 備份／還原（匯出、匯入 JSON）排入 Phase 3。
 
@@ -118,12 +144,13 @@ php -S localhost:8765
 ## 驗證
 
 ```bash
-node tools/verify.mjs     # 零相依機械驗收：82 項（V1～V15 + 模組/DOM 契約）
+node tools/verify.mjs     # 零相依機械驗收：127 項（V1～V21 + 模組/DOM 契約）
 python tools/make_icons.py   # 重新產生 PNG 圖示（需要 Pillow）
 ```
 
 `verify.mjs` 會擋下：引入框架、觸控目標過小、拖曳 API、複合索引誤用、
-boolean 當 IndexedDB key、第三方截圖庫、SW 快取清單不完整…等問題。
+boolean 當 IndexedDB key、被索引欄位存 boolean、**根路徑斜線**、
+主題包缺檔／缺名、SW 預快取主題 PNG…等問題。
 
 ---
 
@@ -132,8 +159,9 @@ boolean 當 IndexedDB key、第三方截圖庫、SW 快取清單不完整…等�
 - 基準字體 **20px**（下限 18px）、所有可點元素 **≥ 48×48px**（主按鈕 56px）
 - 內文對比 ≥ 4.5:1（WCAG AA）、焦點框明顯
 - **一律點擊操作，完全沒有拖曳**、不依賴 hover／雙擊／長按
+- **觸控熱區固定**：會動的只有裝飾元素（朋友的頭像），按鈕本身完全不動
+- Toast 做成頂列下方的**通知橫幅**且 `pointer-events: none` → 永不蓋住按鈕
 - 支援 `prefers-reduced-motion`、鍵盤操作、`aria-live` 進度播報
-- 支援 `prefers-color-scheme` 之外的高對比配色
 
 ---
 
@@ -143,16 +171,20 @@ boolean 當 IndexedDB key、第三方截圖庫、SW 快取清單不完整…等�
 |---|---|
 | [`AGENTS.md`](AGENTS.md) | 開發鐵律、UI 規範、防呆邊界、驗收標準 |
 | [`PLAN.md`](PLAN.md) | 目錄樹、三階段計劃、Emoji Fallback、流程圖 |
-| [`DATA_SCHEMA.md`](DATA_SCHEMA.md) | IndexedDB schema、建築目錄、匯出格式 |
+| [`DATA_SCHEMA.md`](DATA_SCHEMA.md) | IndexedDB schema、主題包、建築目錄、匯出格式 |
 
 ---
 
 ## 部署
 
 零建置 → 原始碼就是部署檔。
-本專案已可接在母專案的 GitHub Actions 流程裡（複製進 `dist/` 後一起發佈）。
+本專案已接在母專案的 GitHub Actions 流程裡（複製進 `dist/silver-city/` 後一起發佈）。
+
+> ★ 全站**零根路徑斜線**，所有資源用相對路徑 `./`，
+> 子路徑（`/<repo>/silver-city/`）部署也能正常運作（由 `verify.mjs` V16 把關）。
 
 ---
 
-*版本 0.1.0（Phase 1）*
+*版本 0.2.0（Phase 2）*
 *研究場域：金門社區*
+

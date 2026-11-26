@@ -251,6 +251,13 @@ getLogsByType(type, limit) → log[]
 | `mergedCount` | number | ✔ | 此建築經歷過幾次合併（0 = 原始 Lv.1） |
 | `sourceLogId` | number \| null | | 產生此建築的那筆 `logs.id`（可追溯） |
 
+> ★ **外觀與資料徹底解耦（架構修訂 2）**
+> 本表**只**存 `{ type, level }` 與位置／時間等結構性欄位，
+> **嚴禁**儲存圖片路徑、建築中文名稱、Emoji 或任何主題相關的欄位。
+> 外觀一律由 `js/config.js` 的 `THEMES` 註冊表在執行時推導：
+> `getBuildingImagePath(activeTheme, type, level)` 與 `getBuildingName(activeTheme, type, level)`。
+> 切換主題時整座棋盤、倉庫、收藏圖鑑會即時反映新主題，**不需要重整頁面**。
+
 ### 4.3 索引
 
 | 索引名 | keyPath | 用途 |
@@ -534,10 +541,22 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 
 | `key` | value 結構 | 說明 |
 |---|---|---|
-| `'profile'` | `{ coins, totalEarned, lastActiveDateKey, installedAt, schemaVersion }` | ★ 金幣、跨日判定基準 |
+| `'profile'` | `{ coins, totalCoins, lastActiveDateKey, installedAt, schemaVersion }` | ★ **雙軌金幣**（可花費 / 累計）、跨日判定基準 |
 | `'settings'` | `{ soundOn, voiceOn, reduceMotion, showTutorial }` | 使用者偏好 |
 | `'schema'` | `{ version, migratedAt }` | schema 版本 |
-| `'milestones'` | `{ unlockedIds: string[], notifiedIds: string[] }` | ★ **金幣里程碑**解鎖紀錄（需求修訂 3） |
+| `'milestones'` | `{ unlockedIds: string[], notifiedIds: string[] }` | ★ **金幣里程碑**解鎖紀錄（依 `totalCoins` 判定） |
+| `'activeTheme'` | `string` | ★ 目前使用的主題 id（預設 `'kinmen'`） |
+| `'unlockedThemes'` | `string[]` | ★ 已解鎖（已購買或免費）的主題 id（預設 `['kinmen']`） |
+
+> ★ **雙軌金幣（架構修訂 1）**
+>
+> | 欄位 | 意義 | 會不會減少 |
+> |---|---|---|
+> | `coins` | **可花費**金幣（主題館餘額） | ★ 會（購買主題時扣） |
+> | `totalCoins` | **歷史累計**金幣（只增不減） | ★ **永遠不會** |
+>
+> **里程碑（城市稱號 200 / 600 / 1500）一律依 `totalCoins` 判定**，
+> 確保長者花金幣買主題時，既有稱號與成就**絕不倒退**。
 
 ### 9.3 金幣規則（`js/config.js` 的 `COIN_RULES` 為唯一來源）
 
@@ -552,22 +571,25 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 | 退休 Lv.4 | +500 |
 | 拆除 | 0（不退費） |
 
-> `coins` 只有進沒有出（本專案不設商店）。`totalEarned` 累計只增不減。
+> 收入事件：`coins += gain`、`totalCoins += gain`。
+> 購買主題：`coins -= cost`、**`totalCoins` 不變**。
+> 里程碑判定基準：**`totalCoins`**（累計值，只增不減）。
 
 ### 9.4 ★ 金幣里程碑解鎖（需求修訂 3）
 
-> **不設商店、金幣不扣幣**的原則維持；但補上**輕量的累計金幣里程碑自動解鎖**，
-> 給長期使用一個明確的階段性獎勵。**排入 Phase 2 實作**，不影響 Phase 1 核心。
+> **累計金幣里程碑自動解鎖**：給長期使用一個明確的階段性獎勵。
+> 判定基準是**累計值 `totalCoins`**（只增不減）→ 長者花金幣買主題時，稱號**不會倒退**。
+> **排入 Phase 2 實作**。
 
 #### 9.4.1 里程碑設定（`js/config.js` 的 `MILESTONES`）
 
-| `id` | 門檻 `totalEarned` | `kind` | 解鎖內容 |
+| `id` | 門檻 `totalCoins` | `kind` | 解鎖內容 |
 |---|---|---|---|
 | `island_dawn` | **200** | `'theme'` | 新島嶼背景主題「晨曦島」 |
 | `island_sunset` | **600** | `'theme'` | 新島嶼背景主題「黃昏島」 |
 | `title_silver_hair` | **1500** | `'title'` | 城市稱號「銀髮城市市長」 |
 
-> 門檻依**累計金幣 `totalEarned`**（只增不減）判定，不是目前餘額 `coins`。
+> 門檻依**累計金幣 `totalCoins`**（只增不減）判定，不是目前餘額 `coins`。
 
 #### 9.4.2 資料結構
 
@@ -582,11 +604,12 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 #### 9.4.3 判定流程
 
 ```
-每次金幣變動後（任何 +/− 之外的 earning 事件）
+每次金幣收入事件後
   │
-  ├─ totalEarned += gain
+  ├─ coins += gain
+  ├─ totalCoins += gain
   ├─ for each milestone in MILESTONES (依門檻升冪):
-  │     ├─ totalEarned >= milestone.at
+  │     ├─ totalCoins >= milestone.at
   │     │     └─ 若 milestone.id 不在 unlockedIds
   │     │           ├─ unlockedIds.push(id)      ← 解鎖
   │     │           └─ notifiedIds.push(id)      ← 標記待提示
@@ -596,8 +619,9 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 ```
 
 - 解鎖判定為**冪等**：已解鎖的 id 不會重複加入，也不重複提示。
-- 里程碑**不會**改變 `coins`（不發金幣），只解鎖裝飾性內容 → 不影響金幣只進不出的原則。
+- 里程碑**不會**改變 `coins` 或 `totalCoins`（里程碑本身不發金幣），只解鎖稱號等裝飾性內容。
 - 主題與稱號的實際渲染屬於 **Phase 2**（城市視覺），Phase 1 僅建立資料結構與 `meta` 讀寫。
+- 稱號顯示於頂列（例如「銀髮城市市長」）與城市標題。
 
 ---
 
@@ -671,18 +695,68 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 
 ---
 
-## 11. 匯出 / 匯入 JSON 格式
+## 11. ★ 主題包（`THEMES`）註冊表
 
-### 11.1 匯出檔案結構
+> **架構修訂 2：外觀與資料徹底解耦。**
+> `js/config.js` 的 `THEMES` 是**唯一**來源；資料庫只存 `{ type, level }`，
+> 外觀一律在執行時查表推導。
+
+### 11.1 每套主題的欄位
+
+| 欄位 | 型別 | 說明 |
+|---|---|---|
+| `id` | string | 主題 id（`'kinmen'` / `'classic'`） |
+| `name` | string | 主題中文名 |
+| `description` | string | 一句話介紹 |
+| `assetDir` | string | 圖檔目錄（**相對路徑**，如 `'./assets/buildings/kinmen'`） |
+| `cost` | number | 解鎖價（金幣）；`0` = 免費預設解鎖 |
+| `boardPalette` | object | 棋盤底色的 CSS 變數覆寫 |
+| `buildingNames` | object | 6 類 × 4 級 = 24 個**在地化**中文名稱 |
+
+### 11.2 兩套內建主題
+
+| 主題 | 售價 | 圖檔路徑 |
+|---|---|---|
+| `kinmen`（金門風華） | **0** | `./assets/buildings/kinmen/{type}_lv{N}.png` |
+| `classic`（溫馨小鎮） | **150** | `./assets/buildings/classic/{type}_lv{N}.png` |
+
+### 11.3 在地化建築名稱
+
+| 類別 | `kinmen`（金門風華） | `classic`（溫馨小鎮） |
+|---|---|---|
+| `medicine` | 紅磚醫藥亭 / 閩南百草藥舖 / 模範街拱廊藥局 / 燕尾紅磚大醫館 | 醫藥小站 / 溫馨草本藥舖 / 社區綠棚藥局 / 典雅醫藥館 |
+| `water` | 花崗岩古井 / 海島石座水塔 / 翟山水道抽水站 / 風獅爺太湖水庫 | 鄉村石頭古井 / 木架藍頂水塔 / 藍瓦抽水小屋 / 瀑布景觀水庫 |
+| `vault` | 紅磚豬公與酒甕 / 金門老街名產攤 / 模範街紅磚商行 / 砲台洋樓金庫 | 小豬記帳桌 / 條紋果菜攤 / 巷口雜貨超市 / 黃金圓柱金庫 |
+| `garden` | 風獅爺小花圃 / 金黃高粱田園 / 紅磚玻璃溫室 / 高粱太武山公園 | 長椅小花圃 / 社區香草菜園 / 拱頂玻璃溫室 / 涼亭池塘植物園 |
+| `social` | 榕樹下石桌茶座 / 紅磚六角茶亭 / 古厝埕頭茶館 / 莒光樓大茶樓 | 大樹下茶桌 / 青瓦六角涼亭 / 庭院木窗茶館 / 雙層合院大茶樓 |
+| `wellness` | 紅磚愛心資訊站 / 村里花崗岩關懷屋 / 水頭洋樓養生坊 / 陳景蘭銀髮會館 | 愛心健康小架 / 綠頂關懷木屋 / 暖陽有機小舖 / 現代銀髮健康館 |
+
+### 11.4 執行期查表函式（`js/config.js`）
+
+```js
+getTheme(themeId) → theme
+getBuildingName(themeId, type, level) → string
+getBuildingImagePath(themeId, type, level) → string   // `${assetDir}/${type}_lv${level}.png`
+```
+
+> ★ `grid` / `warehouse` / `collection` **只存 `{ type, level }`**。
+> 切換主題時只要換 `meta['activeTheme']`，
+> 棋盤、待放置倉庫、收藏圖鑑、放大詳情視窗就會**即時**反映新圖與新名稱，**不重整頁面**。
+
+---
+
+## 12. 匯出 / 匯入 JSON 格式
+
+### 12.1 匯出檔案結構
 
 ```jsonc
 {
   "format": "silver-hair-city",     // 必填：格式識別碼
   "schemaVersion": 1,                // 必填：對應 DB_VERSION
   "exportedAt": 1732560000000,       // 必填：匯出時間
-  "app": { "name": "銀髮生活城市", "version": "0.1.0" },
+  "app": { "name": "銀髮生活城市", "version": "0.2.0" },
   "counts": { "logs": 128, "grid": 9, "presets": 14, "progressBuffer": 12, "friends": 6,
-              "warehouse": 1, "collection": 2, "meta": 3 },
+              "warehouse": 1, "collection": 2, "meta": 6 },
   "stores": {
     "logs":            [ /* ... */ ],
     "grid":            [ /* ... */ ],
@@ -696,7 +770,7 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 }
 ```
 
-### 11.2 匯入規則
+### 12.2 匯入規則
 
 | 規則 | 內容 |
 |---|---|
@@ -709,14 +783,14 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 | 二次確認 | 取代模式必須明確提示「這會覆蓋目前手機上的所有資料」 |
 | 匯入後 | 重新渲染全部畫面、重新檢查跨日狀態 |
 
-### 11.3 匯出觸發
+### 12.3 匯出觸發
 
 - 設定頁 →「💾 匯出備份檔」→ 產生 `silver-city-backup-{YYYY-MM-DD}.json` 並觸發下載。
 - **純前端**：用 `Blob` + `URL.createObjectURL` + `<a download>`，不需要後端。
 
 ---
 
-## 12. 索引總表（`onupgradeneeded` 需完整建立）
+## 13. 索引總表（`onupgradeneeded` 需完整建立）
 
 | Store | 主鍵 | 索引 |
 |---|---|---|
@@ -733,7 +807,7 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 
 ---
 
-## 13. 遷移策略（`migrate()`）
+## 14. 遷移策略（`migrate()`）
 
 ```
 DB_VERSION = 1  →  初版，無需遷移
@@ -750,7 +824,7 @@ DB_VERSION = 1  →  初版，無需遷移
 
 ---
 
-## 14. 資料清理策略
+## 15. 資料清理策略
 
 | 資料 | 保留期限 | 理由 |
 |---|---|---|

@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="css/base.css" />
 <link rel="stylesheet" href="css/layout.css" />
 <link rel="stylesheet" href="css/components.css" />
+<link rel="stylesheet" href="css/city.css" />
 </head>
 <body>
 
@@ -42,14 +43,25 @@
         </div>
       </div>
 
-      <div class="topbar__stats">
-        <span class="topbar__stat" id="warehouse-label" hidden></span>
-        <span class="topbar__stat" id="coin-label">🪙 0</span>
+      <div class="topbar__buttons">
+        <button class="iconbtn" id="btn-theme" type="button"
+                title="主題館" aria-label="主題館">
+          <span aria-hidden="true">🎨</span>
+        </button>
         <button class="iconbtn" id="btn-sound" type="button" aria-pressed="true"
                 title="開關音效" aria-label="開關音效">
           <span aria-hidden="true" id="sound-icon">🔊</span>
         </button>
       </div>
+    </div>
+
+    <!-- 第二排：統計 + 城市稱號（避免 390px 窄螢幕塞不下） -->
+    <div class="topbar__row topbar__row--stats">
+      <div class="topbar__stats">
+        <span class="topbar__stat" id="warehouse-label" hidden></span>
+        <span class="topbar__stat" id="coin-label">🪙 0</span>
+      </div>
+      <p class="topbar__title" id="city-title" hidden></p>
     </div>
   </header>
 
@@ -62,6 +74,36 @@
 
     <!-- 六大類別（由 js/ui.js 動態產生） -->
     <div class="category-list" id="category-list"></div>
+
+    <!-- ============ 我的城市 ============ -->
+    <section class="city" aria-labelledby="city-heading">
+      <div class="city__head">
+        <h2 class="city__title" id="city-heading">我的城市</h2>
+        <p class="city__meta" id="city-meta">—</p>
+      </div>
+
+      <div class="city__boardwrap">
+        <div class="board" id="board" role="grid" aria-label="5×5 城市棋盤"></div>
+        <div class="city__banner" id="city-banner" hidden></div>
+      </div>
+
+      <div class="city__actions">
+        <button class="btn btn--primary btn--block" id="btn-merge" type="button">
+          🤝 自動合併
+        </button>
+        <div class="city__actions-row">
+          <button class="btn btn--soft" id="btn-warehouse" type="button">
+            📦 倉庫 (0)
+          </button>
+          <button class="btn btn--soft" id="btn-collection" type="button">
+            🏆 收藏 (0)
+          </button>
+        </div>
+      </div>
+
+      <!-- 朋友 NPC（漫步 + 點擊關心） -->
+      <div class="friends" id="friends" aria-label="朋友"></div>
+    </section>
 
     <p class="foot">
       資料只存在這支手機裡，沒有上傳到任何地方。<br />
@@ -240,12 +282,137 @@
       <div class="reward__icon" id="reward-icon" aria-hidden="true">🏙️</div>
       <h2 class="reward__title" id="reward-title">獲得建築！</h2>
       <p class="reward__text" id="reward-text">—</p>
-      <button class="btn btn--primary btn--block" id="reward-btn-ok" type="button">
-        👌 好的
+      <button class="btn btn--primary btn--block" id="reward-btn-place" type="button">
+        🏙️ 立刻放進城市
+      </button>
+      <button class="btn btn--soft btn--block" id="reward-btn-ok" type="button">
+        📦 先放進倉庫
       </button>
     </div>
   </div>
 </div>
+
+<!-- ============ 建築放大詳情 Modal ============ -->
+<div class="modal" id="building-modal" role="dialog" aria-modal="true"
+     aria-labelledby="building-name" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="building-name">建築</h2>
+      <button class="modal__close" type="button" data-close="building-modal"
+              aria-label="關閉建築視窗">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <!-- ★ 放大建築圖（200–240px，發揮 512px 原始畫質） -->
+      <div class="bdetail">
+        <div class="bdetail__art">
+          <span class="bdetail__emoji" id="building-emoji" aria-hidden="true">🏙️</span>
+          <img class="bdetail__img" id="building-img" alt="" />
+        </div>
+        <p class="bdetail__level" id="building-level">—</p>
+        <p class="bdetail__type" id="building-type">—</p>
+        <p class="bdetail__theme" id="building-theme">—</p>
+      </div>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--danger btn--block" id="btn-demolish" type="button">
+        🧹 拆除(不退費)
+      </button>
+      <button class="btn btn--good btn--block" id="btn-retire" type="button">
+        💰 退休（永久收藏）
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 主題館 Modal ============ -->
+<div class="modal" id="theme-modal" role="dialog" aria-modal="true"
+     aria-labelledby="theme-modal-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="theme-modal-title">🎨 主題館</h2>
+      <button class="modal__close" type="button" data-close="theme-modal"
+              aria-label="關閉主題館">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <p class="theme__coins" id="theme-coins">—</p>
+      <div class="theme__list" id="theme-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 通用大字體確認 Modal（拆除／退休／購買） ============ -->
+<div class="modal" id="confirm-modal" role="dialog" aria-modal="true"
+     aria-labelledby="confirm-title" aria-describedby="confirm-text" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="confirm-title">確定嗎？</h2>
+    </header>
+
+    <div class="modal__body">
+      <p class="dedupe__text" id="confirm-text">—</p>
+    </div>
+
+    <footer class="modal__foot">
+      <div class="dedupe__actions">
+        <button class="btn btn--primary btn--block" id="confirm-ok" type="button">
+          ✅ 確定
+        </button>
+        <button class="btn btn--ghost btn--block" id="confirm-cancel" type="button">
+          ❌ 取消
+        </button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 收藏圖鑑 Modal ============ -->
+<div class="modal" id="collection-modal" role="dialog" aria-modal="true"
+     aria-labelledby="collection-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="collection-title">🏆 收藏圖鑑</h2>
+      <button class="modal__close" type="button" data-close="collection-modal"
+              aria-label="關閉收藏圖鑑">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <div class="collection__list" id="collection-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 倉庫 Modal（待放置建築） ============ -->
+<div class="modal" id="warehouse-modal" role="dialog" aria-modal="true"
+     aria-labelledby="warehouse-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="warehouse-title">📦 待放置的建築</h2>
+      <button class="modal__close" type="button" data-close="warehouse-modal"
+              aria-label="關閉倉庫">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <p class="empty" id="warehouse-hint">選一棟建築，就可以把它放進城市裡。</p>
+      <div class="warehouse__list" id="warehouse-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 朋友對話氣泡 -->
+<div class="friend-talk" id="friend-talk" role="status" aria-live="polite" hidden></div>
 
 <!-- ============ Toast ============ -->
 <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

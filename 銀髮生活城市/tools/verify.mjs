@@ -1,4 +1,4 @@
-/**
+﻿/**
  * tools/verify.mjs — 零相依驗證腳本
  * ---------------------------------------------------------------------------
  * 用法： node tools/verify.mjs
@@ -110,6 +110,30 @@ section('V2 — 單一資料存取層');
     }
   }
   check('V2', '沒有把 boolean 當成 IndexedDB 的 key（會 DataError）', boolKeyed.length === 0, boolKeyed.join(', '));
+
+  // ★ 被「索引」的欄位不能用 boolean 存值
+  //   （boolean 不是合法的 IDB key，索引會查不到資料 → 功能靜默失效）
+  const indexedFields = new Set();
+  for (const m of storageSrc.matchAll(/index\(\s*s\s*,\s*'([a-zA-Z_]+)'\s*,\s*'([a-zA-Z_]+)'/g)) {
+    indexedFields.add(m[2]);
+  }
+  for (const m of storageSrc.matchAll(/index\(\s*s\s*,\s*'([a-zA-Z_]+)'\s*,\s*\['([^']+)',\s*'([^']+)'\]/g)) {
+    indexedFields.add(m[2]);
+    indexedFields.add(m[3]);
+  }
+  const boolInIndexed = [];
+  for (const f of srcFiles) {
+    const s = read(f);
+    for (const field of indexedFields) {
+      // 形如 `placed: false` / `unlocked: true` → 寫進被索引的欄位
+      const re = new RegExp(`\\b${field}\\s*:\\s*(true|false)\\b`, 'g');
+      for (const m of s.matchAll(re)) {
+        boolInIndexed.push(`${f}: ${m[0]}`);
+      }
+    }
+  }
+  check('V2', '被索引的欄位沒有用 boolean 存值', boolInIndexed.length === 0,
+    `索引欄位：${[...indexedFields].join(',')}｜違規：${boolInIndexed.join(', ')}`);
 }
 
 /* =========================================================================
@@ -166,8 +190,9 @@ section('V5 — 達標閾值');
    ========================================================================= */
 section('V6 — 索引完整性');
 {
-  // 從 DATA_SCHEMA.md §12 解析「store → 索引」
-  const idxSection = schema.slice(schema.indexOf('## 12. 索引總表'), schema.indexOf('## 13.'));
+  // 從 DATA_SCHEMA.md 的「索引總表」解析「store → 索引」
+  const idxHead = schema.indexOf('索引總表');
+  const idxSection = schema.slice(idxHead, schema.indexOf('## ', idxHead + 10));
   const declared = {};
   for (const line of idxSection.split('\n')) {
     const m = line.match(/^\| `([a-zA-Z]+)` \| [^|]+ \| ([^|]+) \|$/);
@@ -265,7 +290,10 @@ section('V7 — 匯出／匯入');
 section('V8 — 禁用 API');
 {
   const banned = [
-    { re: /\bdraggable\b/, name: 'draggable' },
+    // ★ draggable = false 是「主動關閉原生拖曳」的安全寫法，不算違規；
+    //   只有 draggable = true / draggable="true" 才代表開啟拖曳。
+    { re: /\bdraggable\s*=\s*true\b/, name: 'draggable=true' },
+    { re: /\bdraggable\s*=\s*["']true["']/, name: 'draggable="true"' },
     { re: /\bdragstart\b/, name: 'dragstart' },
     { re: /\bdragover\b/, name: 'dragover' },
     { re: /\bdrop\s*=\s*["']/, name: 'ondrop' },
@@ -442,6 +470,143 @@ section('V15 — 類別代號鎖定');
 
   const stray = srcFiles.filter((f) => /\bteahouse\b/i.test(read(f)));
   check('V15', '沒有殘留 teahouse 代號', stray.length === 0, stray.join(', '));
+}
+
+/* =========================================================================
+   V16 — 全站零根路徑斜線（子路徑部署必備）
+   ========================================================================= */
+section('V16 — 零根路徑斜線');
+{
+  const ROOT_PATH_RE = /(src|href|url)\s*[=:]\s*["'`](\/[^"'`\s]*)/g;
+  const offenders = [];
+  for (const f of [...srcFiles, ...cssFiles, 'index.html', 'sw.js', 'manifest.json']) {
+    const s = read(f);
+    for (const m of s.matchAll(ROOT_PATH_RE)) {
+      // manifest.json 的 start_url / scope 允許 "./" 或相對；這裡只抓真正的根路徑資源
+      offenders.push(`${f}: ${m[0]}`);
+    }
+  }
+  check('V16', '沒有根路徑資源引用（/assets/、/sw.js…）', offenders.length === 0, offenders.join(', '));
+
+  // 特別點名檢查
+  const all = [html, swSrc, ...srcFiles.map(read), ...cssFiles.map(read)].join('\n');
+  for (const bad of ['"/assets/', "'/assets/", '"/sw.js', "'/sw.js", '"/index.html', "'/index.html"]) {
+    check('V16', `不含 ${bad}`, !all.includes(bad));
+  }
+  check('V16', 'manifest 用相對 start_url', /"start_url"\s*:\s*"\.\//.test(read('manifest.json')));
+  check('V16', 'manifest 用相對 scope', /"scope"\s*:\s*"\.\//.test(read('manifest.json')));
+}
+
+/* =========================================================================
+   V17 — 主題包完整性
+   ========================================================================= */
+section('V17 — 主題包（THEMES）');
+{
+  const themes = config.THEMES || {};
+  const themeIds = Object.keys(themes);
+  check('V17', 'THEMES 註冊表存在且有 ≥2 套主題', themeIds.length >= 2, themeIds.join(', '));
+  check('V17', '有預設主題（免費）', themes[config.DEFAULT_THEME_ID]?.cost === 0, config.DEFAULT_THEME_ID);
+
+  for (const [id, t] of Object.entries(themes)) {
+    check(`V17 ${id}`, 'assetDir 是相對路徑',
+      typeof t.assetDir === 'string' && t.assetDir.startsWith('./') && !/^\//.test(t.assetDir), t.assetDir);
+    check(`V17 ${id}`, '有 name / description / cost',
+      !!t.name && !!t.description && Number.isFinite(t.cost));
+    check(`V17 ${id}`, '有 boardPalette（≥3 個 CSS 變數）',
+      !!t.boardPalette && Object.keys(t.boardPalette).length >= 3);
+
+    const nameCount = Object.values(t.buildingNames || {}).reduce((s, arr) => s + arr.length, 0);
+    check(`V17 ${id}`, '有 24 個在地化建築名稱', nameCount === 24, `${nameCount} 個`);
+    check(`V17 ${id}`, '6 類都有 4 級名稱',
+      ['medicine', 'water', 'vault', 'garden', 'social', 'wellness']
+        .every((ty) => (t.buildingNames?.[ty] || []).length === 4));
+
+    // 24 個 PNG 檔案都必須存在
+    const missing = [];
+    for (const ty of ['medicine', 'water', 'vault', 'garden', 'social', 'wellness']) {
+      for (let lv = 1; lv <= 4; lv++) {
+        const rel = `${t.assetDir.replace(/^\.\//, '')}/${ty}_lv${lv}.png`;
+        if (!exists(rel)) missing.push(rel);
+      }
+    }
+    check(`V17 ${id}`, '24 個 PNG 檔案都存在', missing.length === 0, missing.slice(0, 3).join(', '));
+  }
+
+  check('V17', 'getBuildingImagePath 產生相對路徑',
+    config.getBuildingImagePath('kinmen', 'water', 1).startsWith('./'));
+  check('V17', 'getBuildingName 對應主題', config.getBuildingName('kinmen', 'water', 1) === '花崗岩古井');
+  check('V17', 'getBuildingName 未知主題退回預設',
+    config.getBuildingName('nope', 'water', 1) === config.getBuildingName(config.DEFAULT_THEME_ID, 'water', 1));
+}
+
+/* =========================================================================
+   V18 — 外觀與資料解耦
+   ========================================================================= */
+section('V18 — 外觀與資料解耦');
+{
+  // grid / warehouse / collection 的欄位定義裡不能有圖片路徑或名稱
+  const forbiddenFields = ['imagePath', 'imageUrl', 'img', 'sprite', 'displayName', 'name', 'title', 'emoji'];
+  for (const [store, sectionStart] of [
+    ['grid', '## 4. `grid`'], ['warehouse', '## 7. `warehouse`'], ['collection', '## 8. `collection`'],
+  ]) {
+    const i = schema.indexOf(sectionStart);
+    const j = schema.indexOf('\n## ', i + 5);
+    const sec = schema.slice(i, j > 0 ? j : i + 4000);
+    const fieldRows = [...sec.matchAll(/^\| `([A-Za-z_]+)` \|/gm)].map((m) => m[1]);
+    const bad = fieldRows.filter((f) => forbiddenFields.includes(f));
+    check(`V18 ${store}`, '欄位定義沒有圖片路徑 / 中文名稱', bad.length === 0, bad.join(','));
+  }
+  // storage.js 的 grid 寫入也不能帶圖片欄位
+  const gridWrite = storageSrc.slice(storageSrc.indexOf('export async function putGridCell'));
+  check('V18', 'putGridCell 不寫入外觀欄位',
+    !/imagePath|imageUrl|displayName|\bname\s*:/.test(gridWrite.slice(0, 400)));
+}
+
+/* =========================================================================
+   V19 — 雙軌金幣
+   ========================================================================= */
+section('V19 — 雙軌金幣');
+{
+  const profileSrc = storageSrc.slice(storageSrc.indexOf('const DEFAULT_PROFILE'));
+  check('V19', 'profile 同時有 coins 與 totalCoins',
+    /coins:\s*0/.test(profileSrc) && /totalCoins:\s*0/.test(profileSrc));
+  check('V19', '沒有殘留 totalEarned（已改名 totalCoins）',
+    !/totalEarned/.test(storageSrc) || /totalEarned \?\? /.test(storageSrc) || /raw\.totalEarned/.test(storageSrc));
+  check('V19', '購買主題只扣 coins、不動 totalCoins',
+    /profile\.coins = coins - price/.test(storageSrc) && !/totalCoins\s*[-=]/.test(storageSrc.slice(storageSrc.indexOf('export async function purchaseTheme'), storageSrc.indexOf('export async function purchaseTheme') + 1600)));
+  check('V19', '里程碑以 totalCoins 判定',
+    /totalCoins/.test(read('js/milestones.js')) && /m\.at/.test(read('js/milestones.js')));
+  check('V19', 'AGENTS.md 說明雙軌金幣', agents.includes('雙軌金幣'));
+  check('V19', 'DATA_SCHEMA.md 有 coins 與 totalCoins',
+    /`coins`/.test(schema) && /`totalCoins`/.test(schema));
+}
+
+/* =========================================================================
+   V20 — SW 不預快取主題 PNG
+   ========================================================================= */
+section('V20 — PWA 快取邊界');
+{
+  const coreMatch = swSrc.match(/const CORE_ASSETS\s*=\s*\[([\s\S]*?)\];/);
+  const listed = coreMatch ? [...coreMatch[1].matchAll(/'([^']+)'/g)].map((m) => m[1]) : [];
+  const themeAssets = listed.filter((p) => p.includes('assets/buildings'));
+  check('V20', 'CORE_ASSETS 沒有任何主題 PNG', themeAssets.length === 0, themeAssets.join(','));
+  check('V20', '有主題圖片的 lazy cache 規則', /ASSET_PATTERN/.test(swSrc) && /assets\\\/buildings/.test(swSrc));
+  check('V20', 'CORE_ASSETS 仍包含 App Shell', listed.includes('./index.html') && listed.includes('./js/main.js'));
+}
+
+/* =========================================================================
+   V21 — 每日建築上限（同一大類每天最多 1 棟）
+   ========================================================================= */
+section('V21 — 每日建築上限');
+{
+  const bufferSrc = read('js/buffer.js');
+  check('V21', 'progressBuffer 有 granted 旗標', /granted:\s*false/.test(bufferSrc));
+  check('V21', 'commitRecord 以 granted 把關',
+    /counted && !row\.granted/.test(bufferSrc) && /!row\.granted/.test(bufferSrc));
+  check('V21', '達標後才發放建築（同一交易）',
+    /granted = true/.test(bufferSrc) && /warehouse\.add/.test(bufferSrc));
+  check('V21', 'DATA_SCHEMA 有 granted 欄位', schema.includes('granted'));
+  check('V21', 'AGENTS 有 A25 每日建築上限驗收', /\|\s*A25\s\|/.test(agents));
 }
 
 /* =========================================================================

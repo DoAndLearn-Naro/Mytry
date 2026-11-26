@@ -5,10 +5,14 @@
  * ★ 不直接碰資料庫，一律呼叫 storage / buffer / presets / dedupe。
  * ========================================================================= */
 
-import { CATEGORIES, getCategory, getBuilding, CHEERS, MEDICATION_TEMPLATES, MEDICATION_LIMITS } from './config.js';
+import {
+  CATEGORIES, getCategory, getBuilding, getBuildingName, getBuildingImagePath,
+  getTheme, getThemeList, CHEERS, MEDICATION_TEMPLATES, MEDICATION_LIMITS,
+} from './config.js';
 import { formatHeaderDate, formatClock, localDateKey } from './date.js';
 import {
   getProfile, getSettings, updateSettings, getPendingWarehouse, getLogsByType,
+  getCollection, getFriends, putFriend, markWarehousePlaced,
 } from './storage.js';
 import {
   getTodayProgress, ensureToday, commitRecord, refreshMedicineTarget, setManualTarget,
@@ -16,7 +20,14 @@ import {
 import { checkDuplicate, buildDedupeCopy, shouldCountAfterDedupe } from './dedupe.js';
 import { getTopPresets, getMedicationList, saveRegimen } from './presets.js';
 import {
-  sfxTap, sfxRecord, sfxReward, sfxError, vibrate, setSoundOn,
+  getBoard, placeBuilding, autoMerge, demolish, retire, boardStats,
+  findMergeCandidates, isBoardFull, countEmpty, BOARD_SIZE,
+} from './grid.js';
+import { getThemeState, switchTheme, buyTheme, applyBoardPalette } from './theme.js';
+import { checkMilestones, getCurrentTitle } from './milestones.js';
+import { seedFriends, syncFriends } from './friends.js';
+import {
+  sfxTap, sfxRecord, sfxReward, sfxError, sfxMerge, sfxMilestone, vibrate, setSoundOn,
 } from './audio.js';
 
 /* ---------------------------------------------------------------------------
@@ -72,9 +83,55 @@ const el = {
   rewardTitle: $('reward-title'),
   rewardText: $('reward-text'),
   rewardBtnOk: $('reward-btn-ok'),
+  rewardBtnPlace: $('reward-btn-place'),
 
   toast: $('toast'),
   live: $('live-region'),
+
+  // ── 城市（Phase 2）──
+  board: $('board'),
+  cityMeta: $('city-meta'),
+  cityBanner: $('city-banner'),
+  btnMerge: $('btn-merge'),
+  btnWarehouse: $('btn-warehouse'),
+  btnCollection: $('btn-collection'),
+  friends: $('friends'),
+  cityTitle: $('city-title'),
+  btnTheme: $('btn-theme'),
+
+  // ── 建築詳情 ──
+  buildingModal: $('building-modal'),
+  buildingImg: $('building-img'),
+  buildingEmoji: $('building-emoji'),
+  buildingName: $('building-name'),
+  buildingLevel: $('building-level'),
+  buildingType: $('building-type'),
+  buildingTheme: $('building-theme'),
+  btnDemolish: $('btn-demolish'),
+  btnRetire: $('btn-retire'),
+
+  // ── 主題館 ──
+  themeModal: $('theme-modal'),
+  themeCoins: $('theme-coins'),
+  themeList: $('theme-list'),
+
+  // ── 通用確認 ──
+  confirmModal: $('confirm-modal'),
+  confirmTitle: $('confirm-title'),
+  confirmText: $('confirm-text'),
+  confirmOk: $('confirm-ok'),
+  confirmCancel: $('confirm-cancel'),
+
+  // ── 收藏圖鑑 ──
+  collectionModal: $('collection-modal'),
+  collectionList: $('collection-list'),
+
+  // ── 倉庫 ──
+  warehouseModal: $('warehouse-modal'),
+  warehouseList: $('warehouse-list'),
+  warehouseHint: $('warehouse-hint'),
+
+  friendTalk: $('friend-talk'),
 };
 
 /** 目前的 Modal 焦點還原用 */
@@ -128,6 +185,17 @@ function closeModal(node) {
   modalReturnFocus = null;
 }
 
+/**
+ * ★ 量測頂列高度並寫進 CSS 變數 → Toast 才知道要貼在哪裡。
+ * （頂列會隨「城市稱號」出現／消失而改變高度）
+ */
+function syncTopbarHeight() {
+  const bar = document.querySelector('.topbar');
+  if (!bar) return;
+  const h = Math.round(bar.getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty('--topbar-h', `${h}px`);
+}
+
 /* ---------------------------------------------------------------------------
    頂列
    ------------------------------------------------------------------------- */
@@ -139,6 +207,7 @@ async function renderTopbar() {
   const pending = await getPendingWarehouse();
   el.warehouseLabel.textContent = pending.length ? `📦 倉庫 (${pending.length})` : '';
   el.warehouseLabel.hidden = pending.length === 0;
+  syncTopbarHeight();
 }
 
 /* ---------------------------------------------------------------------------
@@ -349,20 +418,34 @@ async function afterRecord(result) {
   vibrate(60);
   await renderTopbar();
   await renderCategories();
+  // ★ 拿到建築 → 倉庫數量／按鈕狀態要立刻更新（否則按鈕會一直是 disabled）
+  await renderBoard();
 
   const category = getCategory(result.log.type);
+
+  // ★ 茶館紀錄 → 可能解鎖新朋友
+  if (result.log.type === 'social' && result.counted) {
+    const newFriends = await syncFriends();
+    if (newFriends.length) {
+      toast(`🎉 ${newFriends.map((f) => f.name).join('、')} 來找你聊天了！`, 'good');
+      await renderFriends();
+    }
+  }
+  // ★ 里程碑檢查
+  await afterMilestoneCheck();
+
   if (result.granted && result.building) {
     pendingBuilding = result.building;
     const building = getBuilding(result.building.type, result.building.level);
     el.rewardIcon.textContent = building.emoji;
-    el.rewardTitle.textContent = `獲得【${building.displayName}】！`;
+    el.rewardTitle.textContent = `獲得【${getBuildingName(currentThemeId, result.building.type, result.building.level)}】！`;
     el.rewardText.textContent =
       `太棒了！${category.name}的目標達成，城市又多了一棟建築。\n` +
-      `（Phase 1 先放進倉庫，Phase 2 就能放進城市囉）`;
+      `要現在放進城市嗎？還是可以先放進倉庫喔。`;
     sfxReward();
     vibrate([60, 40, 60]);
     openModal(el.rewardModal, null);
-    announce(`恭喜！獲得${building.displayName}`);
+    announce(`恭喜！獲得${getBuildingName(currentThemeId, result.building.type, result.building.level)}`);
   } else {
     toast(randomCheer(CHEERS.record), 'good');
     announce(`已記錄 ${result.log.itemName}`);
@@ -628,10 +711,26 @@ export function bindEvents() {
   el.medSetupSave.addEventListener('click', onMedSetupSave);
 
   // 獲得建築
-  el.rewardBtnOk.addEventListener('click', () => {
+  el.rewardBtnOk.addEventListener('click', async () => {
+    closeModal(el.rewardModal);
+    const item = pendingBuilding;
+    pendingBuilding = null;
+    await renderBoard();
+    await renderTopbar();
+    if (item) {
+      // 「先放進倉庫」→ 留在倉庫，使用者可稍後從倉庫取出
+      toast('已放進倉庫，隨時可以拿出來放喔', 'good');
+    }
+  });
+  el.rewardBtnPlace.addEventListener('click', async () => {
+    const item = pendingBuilding;
     closeModal(el.rewardModal);
     pendingBuilding = null;
-    renderTopbar();
+    if (!item) return;
+    await renderBoard();
+    await renderTopbar();
+    enterPlacingMode(item);
+    el.board.scrollIntoView({ behavior: 'smooth', block: 'center' });
   });
 
   // 音效開關
@@ -645,8 +744,45 @@ export function bindEvents() {
     if (next) sfxTap();
   });
 
+  // 城市（Phase 2）
+  el.btnMerge.addEventListener('click', onAutoMerge);
+  el.btnWarehouse.addEventListener('click', async () => {
+    sfxTap();
+    await renderWarehouseList();
+    openModal(el.warehouseModal, null);
+  });
+  el.btnCollection.addEventListener('click', async () => {
+    sfxTap();
+    await renderCollection();
+    openModal(el.collectionModal, null);
+  });
+  el.btnTheme.addEventListener('click', async () => {
+    sfxTap();
+    await openThemeGallery();
+  });
+
+  // 建築詳情
+  el.btnDemolish.addEventListener('click', onDemolish);
+  el.btnRetire.addEventListener('click', onRetire);
+
+  // 通用確認
+  el.confirmOk.addEventListener('click', async () => {
+    const action = confirmAction;
+    confirmAction = null;
+    closeModal(el.confirmModal);
+    if (action) await action();
+  });
+  el.confirmCancel.addEventListener('click', () => {
+    confirmAction = null;
+    closeModal(el.confirmModal);
+    sfxTap();
+  });
+
   // 背景點擊關閉（只對「一般」Modal；防呆視窗不允許背景關閉＝等同「按錯了」）
-  for (const modal of [el.recordModal, el.medPickModal, el.medSetupModal, el.rewardModal]) {
+  for (const modal of [
+    el.recordModal, el.medPickModal, el.medSetupModal, el.rewardModal,
+    el.buildingModal, el.themeModal, el.collectionModal, el.warehouseModal,
+  ]) {
     const backdrop = modal.querySelector('.modal__backdrop');
     if (backdrop) backdrop.addEventListener('click', () => closeModal(modal));
   }
@@ -663,9 +799,18 @@ export function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!el.dedupeModal.hidden) { onDedupeCancel(); return; }
+    if (!el.confirmModal.hidden) {
+      confirmAction = null;
+      closeModal(el.confirmModal);
+      return;
+    }
     if (!el.medPickModal.hidden) { closeModal(el.medPickModal); return; }
     if (!el.medSetupModal.hidden) { closeModal(el.medSetupModal); return; }
     if (!el.rewardModal.hidden) { closeModal(el.rewardModal); return; }
+    if (!el.buildingModal.hidden) { closeModal(el.buildingModal); return; }
+    if (!el.themeModal.hidden) { closeModal(el.themeModal); return; }
+    if (!el.collectionModal.hidden) { closeModal(el.collectionModal); return; }
+    if (!el.warehouseModal.hidden) { closeModal(el.warehouseModal); return; }
     if (!el.recordModal.hidden) { closeModal(el.recordModal); return; }
   });
 
@@ -678,6 +823,613 @@ export function bindEvents() {
     }
     await renderAll();
   });
+
+  // 視窗尺寸改變 → 頂列高度可能改變 → 重算 Toast 位置
+  window.addEventListener('resize', () => {
+    syncTopbarHeight();
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   ★ Phase 2：城市棋盤
+   ------------------------------------------------------------------------- */
+
+/** 目前使用的主題（記憶在模組層，切換時即時更新） */
+let currentThemeId = 'kinmen';
+/** 目前放置模式要放的建築（warehouse 的某一筆） */
+let placingItem = null;
+/** 建築詳情視窗目前操作的格子 */
+let detailCell = null;
+/** 通用確認視窗的動作 */
+let confirmAction = null;
+/** 朋友對話氣泡的計時器 */
+let friendTalkTimer = null;
+
+/**
+ * 建立一顆棋盤格。
+ * @param {object|null} cell 棋盤資料（null = 空地）
+ * @param {number} index 索引
+ */
+function buildCell(cell, index) {
+  const node = document.createElement('button');
+  node.type = 'button';
+  node.className = 'cell';
+  node.setAttribute('role', 'gridcell');
+
+  if (!cell) {
+    node.classList.add('cell--empty');
+    node.dataset.index = String(index);
+    const plus = document.createElement('span');
+    plus.className = 'cell__plus';
+    plus.textContent = '＋';
+    node.appendChild(plus);
+    node.setAttribute('aria-label', `空格（第 ${Math.floor(index / 5) + 1} 排 第 ${(index % 5) + 1} 格）`);
+    node.addEventListener('click', () => onEmptyCellClick(index));
+    return node;
+  }
+
+  const category = getCategory(cell.type);
+  const name = getBuildingName(currentThemeId, cell.type, cell.level);
+
+  node.dataset.row = String(cell.row);
+  node.dataset.col = String(cell.col);
+
+  const emoji = document.createElement('span');
+  emoji.className = 'cell__emoji';
+  emoji.textContent = getBuilding(cell.type, cell.level).emoji;
+  node.appendChild(emoji);
+
+  const img = document.createElement('img');
+  img.className = 'cell__img';
+  img.alt = '';
+  img.loading = 'lazy';
+  img.decoding = 'async';
+  img.draggable = false;
+  img.src = getBuildingImagePath(currentThemeId, cell.type, cell.level);
+  img.addEventListener('load', () => { emoji.style.display = 'none'; });
+  img.addEventListener('error', () => { img.remove(); emoji.style.display = ''; });
+  node.appendChild(img);
+
+  const lv = document.createElement('span');
+  lv.className = 'cell__lv';
+  lv.textContent = `Lv.${cell.level}`;
+  node.appendChild(lv);
+
+  node.setAttribute('aria-label', `${name}，${category.name} Lv.${cell.level}。點一下查看`);
+  node.addEventListener('click', () => onBuildingClick(cell));
+  return node;
+}
+
+/**
+ * 渲染棋盤。
+ */
+async function renderBoard() {
+  const board = await getBoard();
+  el.board.innerHTML = '';
+  for (let i = 0; i < BOARD_SIZE * BOARD_SIZE; i++) {
+    el.board.appendChild(buildCell(board[i], i));
+  }
+
+  const stats = boardStats(board);
+  const candidates = findMergeCandidates(board);
+  el.cityMeta.textContent =
+    `已蓋 ${stats.filled} / ${stats.total} 棟` +
+    (candidates.length ? `　·　可合併 ${candidates.length} 組` : '');
+
+  // 合併按鈕：沒有可合併時變成提醒
+  el.btnMerge.textContent = candidates.length
+    ? `🤝 自動合併（${candidates.length} 組）`
+    : '🤝 自動合併';
+  el.btnMerge.classList.toggle('btn--primary', candidates.length > 0);
+  el.btnMerge.classList.toggle('btn--soft', candidates.length === 0);
+
+  // 倉庫數量
+  const pending = await getPendingWarehouse();
+  el.btnWarehouse.textContent = `📦 倉庫 (${pending.length})`;
+  el.btnWarehouse.disabled = pending.length === 0;
+
+  const collection = await getCollection();
+  el.btnCollection.textContent = `🏆 收藏 (${collection.length})`;
+}
+
+/** 點擊空地 */
+function onEmptyCellClick(index) {
+  if (!placingItem) {
+    toast('這裡還沒有建築喔～先記錄一下生活小事吧！');
+    return;
+  }
+  const row = Math.floor(index / BOARD_SIZE);
+  const col = index % BOARD_SIZE;
+  doPlace(row, col);
+}
+
+/** 執行放置 */
+async function doPlace(row, col) {
+  const result = await placeBuilding(row, col, placingItem.type, placingItem.level);
+  if (!result.ok) {
+    sfxError();
+    toast(result.reason === 'occupied' ? '這裡已經有建築囉，請選一個空格！' : '這個位置放不下喔');
+    return;
+  }
+  // 從倉庫扣除
+  await markWarehousePlaced(placingItem.id);
+
+  sfxReward();
+  vibrate(60);
+  announce(`已放置 ${getBuildingName(currentThemeId, placingItem.type, placingItem.level)}`);
+  toast('放好了！城市又長大一點～', 'good');
+
+  placingItem = null;
+  exitPlacingMode();
+  await renderBoard();
+  await renderTopbar();
+}
+
+/** 進入放置模式 */
+function enterPlacingMode(item) {
+  placingItem = item;
+  el.board.classList.add('is-placing');
+  el.cityBanner.hidden = false;
+  el.cityBanner.innerHTML = '';
+
+  const text = document.createElement('span');
+  text.textContent = `請點一個空格，放置【${getBuildingName(currentThemeId, item.type, item.level)}】`;
+  const cancel = document.createElement('button');
+  cancel.className = 'btn';
+  cancel.type = 'button';
+  cancel.textContent = '✕ 取消';
+  cancel.addEventListener('click', () => {
+    placingItem = null;
+    exitPlacingMode();
+  });
+  el.cityBanner.append(text, cancel);
+}
+
+/** 離開放置模式 */
+function exitPlacingMode() {
+  placingItem = null;
+  el.board.classList.remove('is-placing');
+  el.cityBanner.hidden = true;
+  el.cityBanner.innerHTML = '';
+}
+
+/** 點擊棋盤上的建築 → 開啟放大詳情 */
+function onBuildingClick(cell) {
+  // ★ 放置模式下點到已佔用的格子 → 提示就好，不要開詳情視窗
+  if (placingItem) {
+    sfxError();
+    toast('這裡已經有建築囉，請選一個空格！', 'bad');
+    return;
+  }
+  detailCell = { row: cell.row, col: cell.col };
+  const category = getCategory(cell.type);
+  const name = getBuildingName(currentThemeId, cell.type, cell.level);
+  const theme = getTheme(currentThemeId);
+
+  el.buildingName.textContent = name;
+  el.buildingLevel.textContent = `Lv.${cell.level}`;
+  el.buildingType.textContent = `${category.emoji} ${category.name}`;
+  el.buildingTheme.textContent = `🎨 ${theme.name}`;
+
+  el.buildingEmoji.textContent = getBuilding(cell.type, cell.level).emoji;
+  el.buildingImg.alt = `${name}（${theme.name}）`;
+  el.buildingImg.src = getBuildingImagePath(currentThemeId, cell.type, cell.level);
+  el.buildingImg.onload = () => { el.buildingEmoji.style.display = 'none'; };
+  el.buildingImg.onerror = () => { el.buildingImg.style.display = 'none'; el.buildingEmoji.style.display = ''; };
+
+  // 退休只有 Lv.4 可以
+  el.btnRetire.hidden = cell.level !== 4;
+
+  openModal(el.buildingModal, null);
+}
+
+/** 通用大字體確認視窗 */
+function openConfirm({ title, text, okLabel = '✅ 確定', cancelLabel = '❌ 取消', onOk }) {
+  el.confirmTitle.textContent = title;
+  el.confirmText.textContent = text;
+  el.confirmOk.textContent = okLabel;
+  el.confirmCancel.textContent = cancelLabel;
+  confirmAction = onOk;
+  openModal(el.confirmModal, null);
+}
+
+/** 拆除 */
+function onDemolish() {
+  if (!detailCell) return;
+  const { row, col } = detailCell;
+  const cell = el.board.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+  const name = cell ? cell.getAttribute('aria-label') : '這棟建築';
+  closeModal(el.buildingModal);
+  openConfirm({
+    title: '確定要拆除嗎？',
+    text: `確定要拆除【${name}】嗎？\n拆除後就沒有了，也不會退還金幣喔。`,
+    okLabel: '🧹 確定拆除',
+    cancelLabel: '❌ 不要拆',
+    onOk: async () => {
+      const r = await demolish(row, col);
+      if (r.ok) {
+        sfxError();
+        toast('已經拆掉了', 'good');
+        announce(`已拆除 ${getBuildingName(currentThemeId, r.cell.type, r.cell.level)}`);
+      }
+      await renderBoard();
+      await renderTopbar();
+    },
+  });
+}
+
+/** 退休（Lv.4 → 永久收藏） */
+function onRetire() {
+  if (!detailCell) return;
+  const { row, col } = detailCell;
+  const node = el.board.querySelector(`[data-row="${row}"][data-col="${col}"]`);
+  const name = node ? node.getAttribute('aria-label') : '這棟建築';
+  closeModal(el.buildingModal);
+  openConfirm({
+    title: '確定要退休嗎？',
+    text: `確定要退休【${name}】嗎？\n退休後會得到 500 金幣，\n這棟建築會永久收藏起來喔。`,
+    okLabel: '💰 確定退休',
+    cancelLabel: '❌ 先不要',
+    onOk: async () => {
+      const r = await retire(row, col);
+      if (r.ok) {
+        sfxReward();
+        toast(`退休成功！得到 ${r.coins} 金幣`, 'good');
+        announce(`已退休，得到 ${r.coins} 金幣`);
+        await afterMilestoneCheck();
+      } else {
+        sfxError();
+        toast('只有最高等級的建築才能退休喔');
+      }
+      await renderBoard();
+      await renderTopbar();
+    },
+  });
+}
+
+/** ★ 自動合併 */
+async function onAutoMerge() {
+  const board = await getBoard();
+  const candidates = findMergeCandidates(board);
+  if (!candidates.length) {
+    sfxError();
+    toast('現在沒有可以合併的建築喔');
+    return;
+  }
+
+  // 先做一次視覺提示
+  for (const c of candidates.slice(0, 4)) {
+    const node = el.board.querySelector(`[data-row="${c.a.row}"][data-col="${c.a.col}"]`);
+    if (node) node.classList.add('is-merging');
+  }
+  await new Promise((r) => setTimeout(r, 380));
+
+  const result = await autoMerge();
+  el.board.querySelectorAll('.is-merging').forEach((n) => n.classList.remove('is-merging'));
+
+  if (result.merged > 0) {
+    sfxMerge();
+    vibrate([60, 40, 60]);
+    const last = result.steps[result.steps.length - 1];
+    announce(`合併了 ${result.merged} 次，得到 ${result.coins} 金幣`);
+    toast(`合併 ${result.merged} 次！得到 ${result.coins} 金幣`, 'good');
+    if (last) {
+      const node = el.board.querySelector(`[data-row="${last.row}"][data-col="${last.col}"]`);
+      if (node) node.classList.add('is-new');
+    }
+    await afterMilestoneCheck();
+  } else {
+    sfxError();
+    toast('合併失敗了，再試一次看看');
+  }
+
+  await renderBoard();
+  await renderTopbar();
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 主題館
+   ------------------------------------------------------------------------- */
+async function openThemeGallery() {
+  const state = await getThemeState();
+  currentThemeId = state.activeId;
+  const profile = await getProfile();
+
+  el.themeCoins.innerHTML = '';
+  const coinsLine = document.createElement('span');
+  coinsLine.className = 'theme__coins-line';
+  coinsLine.textContent = `🪙 可花費：${profile.coins}`;
+  const totalLine = document.createElement('span');
+  totalLine.className = 'theme__coins-line theme__coins-line--total';
+  totalLine.textContent = `🏅 累計：${profile.totalCoins}（成就依此計算）`;
+  el.themeCoins.append(coinsLine, totalLine);
+  el.themeList.innerHTML = '';
+
+  for (const theme of state.list) {
+    const unlocked = state.unlocked.includes(theme.id);
+    const active = theme.id === state.activeId;
+
+    const card = document.createElement('div');
+    card.className = 'theme-card' + (active ? ' is-active' : '');
+
+    const head = document.createElement('div');
+    head.className = 'theme-card__head';
+    const name = document.createElement('span');
+    name.className = 'theme-card__name';
+    name.textContent = theme.name;
+    head.appendChild(name);
+    if (active) {
+      const badge = document.createElement('span');
+      badge.className = 'theme-card__badge';
+      badge.textContent = '✅ 使用中';
+      head.appendChild(badge);
+    }
+    card.appendChild(head);
+
+    const desc = document.createElement('p');
+    desc.className = 'theme-card__desc';
+    desc.textContent = theme.description;
+    card.appendChild(desc);
+
+    // 預覽（代表建築）
+    const preview = document.createElement('div');
+    preview.className = 'theme-card__preview';
+    const img = document.createElement('img');
+    img.alt = '';
+    img.loading = 'lazy';
+    img.draggable = false;
+    img.src = getBuildingImagePath(theme.id, 'social', 2);
+    const pname = document.createElement('span');
+    pname.textContent = getBuildingName(theme.id, 'social', 2);
+    preview.append(img, pname);
+    card.appendChild(preview);
+
+    const actions = document.createElement('div');
+    actions.className = 'theme-card__actions';
+
+    if (unlocked) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn--primary';
+      btn.textContent = active ? '✅ 目前使用中' : '🔄 切換成這個主題';
+      btn.disabled = active;
+      btn.addEventListener('click', async () => {
+        sfxTap();
+        const r = await switchTheme(theme.id);
+        if (r.ok) {
+          currentThemeId = theme.id;
+          await applyThemeToAll();
+          toast(`已切換成「${theme.name}」`, 'good');
+          announce(`已切換主題：${theme.name}`);
+          closeModal(el.themeModal);
+        }
+      });
+      actions.appendChild(btn);
+    } else {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn btn--good';
+      btn.textContent = `🛒 購買（🪙 ${theme.cost}）`;
+      btn.addEventListener('click', () => onBuyTheme(theme));
+      actions.appendChild(btn);
+    }
+    card.appendChild(actions);
+    el.themeList.appendChild(card);
+  }
+
+  openModal(el.themeModal, null);
+}
+
+/** ★ 購買主題（大字體防誤觸確認） */
+async function onBuyTheme(theme) {
+  const profile = await getProfile();
+  const after = profile.coins - theme.cost;
+  openConfirm({
+    title: `確定要購買【${theme.name}】嗎？`,
+    text:
+      `這個主題要 ${theme.cost} 金幣。\n` +
+      `目前金幣：🪙 ${profile.coins}\n` +
+      `購買後：🪙 ${after}\n\n` +
+      `買了之後就永久擁有了，\n隨時可以切換回來，不會消失喔。`,
+    okLabel: '✅ 確定購買',
+    cancelLabel: '❌ 不用了',
+    onOk: async () => {
+      const r = await buyTheme(theme.id);
+      if (!r.ok) {
+        sfxError();
+        toast(r.reason === 'not-enough' ? '金幣不夠囉，再記錄幾次就有了！' : '購買失敗');
+        return;
+      }
+      sfxMilestone();
+      // ★ 買了就立刻啟用（而且要「持久化」到 meta['activeTheme']，
+      //   否則重整後主題會跳回去，等於白花錢）
+      await switchTheme(theme.id);
+      currentThemeId = theme.id;
+      await applyThemeToAll();
+      toast(`買到了「${theme.name}」，已經幫您換上囉！`, 'good');
+      announce(`已購買並切換主題 ${theme.name}`);
+      await afterMilestoneCheck();
+      await renderTopbar();
+      await openThemeGallery();
+    },
+  });
+}
+
+/** ★ 套用主題到所有畫面（即時反映，不重整頁面） */
+async function applyThemeToAll() {
+  const theme = getTheme(currentThemeId);
+  applyBoardPalette(el.board, theme);
+  await renderBoard();
+  await renderWarehouseList();
+  await renderCollection();
+  await renderFriends();
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 收藏圖鑑 / 倉庫
+   ------------------------------------------------------------------------- */
+async function renderCollection() {
+  const items = await getCollection();
+  el.collectionList.innerHTML = '';
+  if (!items.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '還沒有收藏。把最高等級的建築「退休」就會永久收藏起來喔！';
+    el.collectionList.appendChild(empty);
+    return;
+  }
+  for (const item of items) {
+    el.collectionList.appendChild(buildCollectCell(item, true));
+  }
+}
+
+async function renderWarehouseList() {
+  const items = await getPendingWarehouse();
+  el.warehouseList.innerHTML = '';
+  el.warehouseHint.hidden = items.length > 0;
+  for (const item of items) {
+    el.warehouseList.appendChild(buildCollectCell(item, false));
+  }
+}
+
+/** 倉庫／收藏的建築卡片 */
+function buildCollectCell(item, isCollection) {
+  const cell = document.createElement('button');
+  cell.type = 'button';
+  cell.className = 'collect-cell';
+  const name = getBuildingName(currentThemeId, item.type, item.level);
+
+  const emoji = document.createElement('span');
+  emoji.className = 'cell__emoji';
+  emoji.textContent = getBuilding(item.type, item.level).emoji;
+  cell.appendChild(emoji);
+
+  const img = document.createElement('img');
+  img.alt = '';
+  img.loading = 'lazy';
+  img.draggable = false;
+  img.src = getBuildingImagePath(currentThemeId, item.type, item.level);
+  img.addEventListener('load', () => { emoji.style.display = 'none'; });
+  img.addEventListener('error', () => { img.remove(); emoji.style.display = ''; });
+  cell.appendChild(img);
+
+  const label = document.createElement('span');
+  label.className = 'collect-cell__name';
+  label.textContent = name;
+  cell.appendChild(label);
+
+  const lv = document.createElement('span');
+  lv.className = 'collect-cell__lv';
+  lv.textContent = isCollection ? `Lv.${item.level}　已永久收藏` : `Lv.${item.level}　待放置`;
+  cell.appendChild(lv);
+
+  cell.setAttribute('aria-label', isCollection ? `${name}，已永久收藏` : `${name}，點一下放進城市`);
+
+  if (!isCollection) {
+    cell.addEventListener('click', () => {
+      sfxTap();
+      closeModal(el.warehouseModal);
+      enterPlacingMode(item);
+      el.board.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  } else {
+    cell.addEventListener('click', () => {
+      sfxTap();
+      toast(`${name}（${getTheme(currentThemeId).name}）`);
+    });
+  }
+  return cell;
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 朋友 NPC
+   ------------------------------------------------------------------------- */
+async function renderFriends() {
+  const friends = await getFriends();
+  el.friends.innerHTML = '';
+  const socialLogs = await getLogsByType('social', 999);
+  const socialCount = socialLogs.length;
+
+  const unlocked = friends
+    .filter((f) => Number(f.unlocked) === 1 || f.unlocked === true)
+    .sort((a, b) => (a.unlockAtSocialCount || 0) - (b.unlockAtSocialCount || 0));
+
+  if (!unlocked.length) {
+    const hint = document.createElement('span');
+    hint.className = 'quick__hint';
+    hint.textContent = `多跟朋友聯絡（${socialCount} 次），就會有朋友來找你聊天喔～`;
+    el.friends.appendChild(hint);
+    return;
+  }
+
+  for (const f of unlocked) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'friend';
+    btn.setAttribute('aria-label', `跟${f.name}說話`);
+
+    const avatar = document.createElement('span');
+    avatar.className = 'friend__avatar';
+    avatar.textContent = f.avatar;
+    const label = document.createElement('span');
+    label.className = 'friend__name';
+    label.textContent = f.name;
+    btn.append(avatar, label);
+
+    btn.addEventListener('click', () => onFriendTalk(f));
+    el.friends.appendChild(btn);
+  }
+}
+
+/** 點擊朋友 → 說話 */
+function onFriendTalk(friend) {
+  sfxTap();
+  const greetings = Array.isArray(friend.greetings) && friend.greetings.length
+    ? friend.greetings
+    : ['你好呀～'];
+  const text = greetings[Math.floor(Math.random() * greetings.length)];
+
+  el.friendTalk.textContent = `${friend.avatar} ${friend.name}：${text}`;
+  el.friendTalk.hidden = false;
+  clearTimeout(friendTalkTimer);
+  friendTalkTimer = setTimeout(() => { el.friendTalk.hidden = true; }, 3200);
+
+  // 互動計數
+  const next = {
+    ...friend,
+    unlocked: 1,
+    interactCount: (Number(friend.interactCount) || 0) + 1,
+    lastInteractAt: Date.now(),
+  };
+  putFriend(next).then(() => renderFriends()).catch(() => {});
+  announce(`${friend.name}說：${text}`);
+}
+
+/* ---------------------------------------------------------------------------
+   里程碑檢查 + 稱號
+   ------------------------------------------------------------------------- */
+async function afterMilestoneCheck() {
+  const result = await checkMilestones();
+  if (result.newly.length) {
+    sfxMilestone();
+    const m = result.newly[result.newly.length - 1];
+    toast(`🎉 解鎖「${m.name}」！`, 'good');
+    announce(`解鎖 ${m.name}`);
+  }
+  await renderCityTitle();
+}
+
+/** 顯示城市稱號 */
+async function renderCityTitle() {
+  const title = await getCurrentTitle();
+  if (title) {
+    el.cityTitle.textContent = `🏅 ${title.name}`;
+    el.cityTitle.hidden = false;
+  } else {
+    el.cityTitle.hidden = true;
+    el.cityTitle.textContent = '';
+  }
+  syncTopbarHeight();
 }
 
 /* ---------------------------------------------------------------------------
@@ -686,6 +1438,9 @@ export function bindEvents() {
 export async function renderAll() {
   await renderTopbar();
   await renderCategories();
+  await renderBoard();
+  await renderCityTitle();
+  await renderFriends();
 }
 
 /**
@@ -699,13 +1454,30 @@ export async function init() {
   el.soundIcon.textContent = settings.soundOn === false ? '🔇' : '🔊';
   el.btnSound.setAttribute('aria-pressed', settings.soundOn === false ? 'false' : 'true');
 
+  // ★ 主題狀態
+  const themeState = await getThemeState();
+  currentThemeId = themeState.activeId;
+
+  // ★ 朋友 NPC：初始化 + 依累積茶館紀錄解鎖
+  await seedFriends();
+  const newFriends = await syncFriends();
+
   const info = await ensureToday();
   if (info.expiredCourses.length) {
     toast(`「${info.expiredCourses.map((c) => c.itemName).join('、')}」的療程結束囉`, 'good');
   }
+  if (newFriends.length) {
+    toast(`🎉 ${newFriends.map((f) => f.name).join('、')} 來找你聊天了！`, 'good');
+  }
 
   bindEvents();
   await renderAll();
+
+  // ★ 主題配色（棋盤底色）
+  applyBoardPalette(el.board, getTheme(currentThemeId));
+
+  // ★ 里程碑檢查（啟動時補一次）
+  await afterMilestoneCheck();
 
   el.boot.classList.add('is-hidden');
 }

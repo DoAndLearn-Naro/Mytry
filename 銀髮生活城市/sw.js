@@ -11,7 +11,7 @@
  *   避免初次安裝時下載 24 張圖；Emoji Fallback 保證未快取時也不會破圖。
  * ========================================================================= */
 
-const CACHE_VERSION = 'silver-city-v1';
+const CACHE_VERSION = 'silver-city-v2';
 
 const CORE_ASSETS = [
   './',
@@ -20,6 +20,7 @@ const CORE_ASSETS = [
   './css/base.css',
   './css/layout.css',
   './css/components.css',
+  './css/city.css',
   './js/main.js',
   './js/config.js',
   './js/date.js',
@@ -27,6 +28,10 @@ const CORE_ASSETS = [
   './js/buffer.js',
   './js/dedupe.js',
   './js/presets.js',
+  './js/grid.js',
+  './js/theme.js',
+  './js/friends.js',
+  './js/milestones.js',
   './js/audio.js',
   './js/ui.js',
   './icons/icon.svg',
@@ -35,8 +40,12 @@ const CORE_ASSETS = [
   './icons/icon-maskable-512.png',
 ];
 
-/** 美術資產：第一次用到時才快取 */
-const ASSET_PATTERN = /\/assets\/buildings\/.*\.png$/;
+/**
+ * ★ 主題美術資產（assets/buildings/<theme>/*.png）：**按需 Lazy Cache**
+ *   嚴禁加入 CORE_ASSETS —— 未來擴充多縣市／節慶主題時，
+ *   預快取全部 PNG 會撐爆首次載入流量。
+ */
+const ASSET_PATTERN = /\/assets\/buildings\/[^/]+\/[^/]+\.png$/;
 
 // 安裝：預先快取核心資源
 self.addEventListener('install', (event) => {

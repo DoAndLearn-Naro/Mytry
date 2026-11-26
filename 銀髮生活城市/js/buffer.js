@@ -271,7 +271,9 @@ export async function commitRecord(params) {
           level: 1,
           grantedAt: now,
           sourceLogId: logId,
-          placed: false,
+          // ★ 0 = 待放置 / 1 = 已放置。
+          //   IndexedDB 的 key 不能是 boolean（會讓 by_placed 索引查不到），所以用數字。
+          placed: 0,
         };
         const whId = await p(s.warehouse.add(building));
         building = { ...building, id: whId };
@@ -282,12 +284,14 @@ export async function commitRecord(params) {
       // ── 6. 金幣（同一個交易裡完成，避免「發了建築但沒給錢」）──
       const coinsGained = granted ? COIN_RULES.logAchieved : COIN_RULES.logPlain;
       const profileRow = await p(s.meta.get('profile'));
-      const profile = profileRow ? profileRow.value : {};
+      const rawProfile = profileRow ? profileRow.value : {};
       const nextProfile = {
-        ...profile,
-        coins: Math.max(0, (Number(profile.coins) || 0) + coinsGained),
-        totalEarned: Math.max(0, (Number(profile.totalEarned) || 0) + coinsGained),
+        ...rawProfile,
+        coins: Math.max(0, (Number(rawProfile.coins) || 0) + coinsGained),
+        // ★ 雙軌：累計值只增不減（里程碑看這個）
+        totalCoins: Math.max(0, (Number(rawProfile.totalCoins ?? rawProfile.totalEarned) || 0) + coinsGained),
       };
+      delete nextProfile.totalEarned;
       await p(s.meta.put({ key: 'profile', value: nextProfile }));
 
       return {

@@ -171,7 +171,116 @@ export function getBuilding(type, level) {
 }
 
 /* ---------------------------------------------------------------------------
-   金幣規則（只進不出：本專案不設商店、不扣幣）
+   ★ 主題包（THEMES）註冊表 —— 外觀的唯一來源
+   ---------------------------------------------------------------------------
+   【架構修訂 2：外觀與資料徹底解耦】
+   資料庫（grid / warehouse / collection）**只存 { type, level }**，
+   嚴禁儲存圖片路徑或建築中文名稱。
+   顯示時一律即時查表：
+     getBuildingImagePath(activeTheme, type, level)
+     getBuildingName(activeTheme, type, level)
+   切換主題時，棋盤 / 倉庫 / 收藏圖鑑 / 放大詳情視窗會即時反映新主題，
+   **不需要重整頁面**。
+
+   每套主題的欄位：
+     id             主題 id
+     name           主題中文名
+     description    一句話介紹
+     assetDir       圖檔目錄（★ 相對路徑，嚴禁根路徑斜線）
+     cost           解鎖價（金幣）；0 = 免費預設解鎖
+     boardPalette   棋盤底色的 CSS 變數覆寫
+     buildingNames  6 類 × 4 級 = 24 個在地化中文名稱
+   ------------------------------------------------------------------------- */
+export const THEMES = {
+  kinmen: {
+    id: 'kinmen',
+    name: '金門風華',
+    description: '紅磚古厝、砲台、風獅爺——金門限定的主題包，免費贈送。',
+    assetDir: './assets/buildings/kinmen',
+    cost: 0,
+    boardPalette: {
+      '--board-bg': '#e9f0f5',
+      '--board-cell': '#f7fbfd',
+      '--board-cell-alt': '#dde9f1',
+      '--board-line': '#bfd4e1',
+      '--board-shadow': 'rgba(30, 60, 80, 0.18)',
+    },
+    buildingNames: {
+      medicine: ['紅磚醫藥亭', '閩南百草藥舖', '模範街拱廊藥局', '燕尾紅磚大醫館'],
+      water: ['花崗岩古井', '海島石座水塔', '翟山水道抽水站', '風獅爺太湖水庫'],
+      vault: ['紅磚豬公與酒甕', '金門老街名產攤', '模範街紅磚商行', '砲台洋樓金庫'],
+      garden: ['風獅爺小花圃', '金黃高粱田園', '紅磚玻璃溫室', '高粱太武山公園'],
+      social: ['榕樹下石桌茶座', '紅磚六角茶亭', '古厝埕頭茶館', '莒光樓大茶樓'],
+      wellness: ['紅磚愛心資訊站', '村里花崗岩關懷屋', '水頭洋樓養生坊', '陳景蘭銀髮會館'],
+    },
+  },
+
+  classic: {
+    id: 'classic',
+    name: '溫馨小鎮',
+    description: '木屋、菜園與老街攤位——溫暖樸實的鄉鎮風情。',
+    assetDir: './assets/buildings/classic',
+    cost: 150,
+    boardPalette: {
+      '--board-bg': '#f2ece2',
+      '--board-cell': '#fbf7ef',
+      '--board-cell-alt': '#e8dfd0',
+      '--board-line': '#d5c7b2',
+      '--board-shadow': 'rgba(90, 70, 45, 0.18)',
+    },
+    buildingNames: {
+      medicine: ['醫藥小站', '溫馨草本藥舖', '社區綠棚藥局', '典雅醫藥館'],
+      water: ['鄉村石頭古井', '木架藍頂水塔', '藍瓦抽水小屋', '瀑布景觀水庫'],
+      vault: ['小豬記帳桌', '條紋果菜攤', '巷口雜貨超市', '黃金圓柱金庫'],
+      garden: ['長椅小花圃', '社區香草菜園', '拱頂玻璃溫室', '涼亭池塘植物園'],
+      social: ['大樹下茶桌', '青瓦六角涼亭', '庭院木窗茶館', '雙層合院大茶樓'],
+      wellness: ['愛心健康小架', '綠頂關懷木屋', '暖陽有機小舖', '現代銀髮健康館'],
+    },
+  },
+};
+
+/** 預設主題（免費） */
+export const DEFAULT_THEME_ID = 'kinmen';
+
+/** 主題清單（依註冊順序） */
+export function getThemeList() {
+  return Object.values(THEMES);
+}
+
+/** 取主題；未知 id 一律退回預設主題（不讓畫面開天窗） */
+export function getTheme(themeId) {
+  return THEMES[themeId] || THEMES[DEFAULT_THEME_ID];
+}
+
+/**
+ * 取該主題下的建築中文名稱。
+ * @param {string} themeId
+ * @param {string} type
+ * @param {number} level 1–4
+ * @returns {string}
+ */
+export function getBuildingName(themeId, type, level) {
+  const theme = getTheme(themeId);
+  const names = theme.buildingNames?.[type];
+  if (Array.isArray(names) && names[level - 1]) return names[level - 1];
+  // 退回通用名稱
+  return getBuilding(type, level)?.name || `${type} Lv.${level}`;
+}
+
+/**
+ * 取該主題下的建築圖片路徑（★ 相對路徑，嚴禁根路徑斜線）。
+ * @param {string} themeId
+ * @param {string} type
+ * @param {number} level 1–4
+ * @returns {string}
+ */
+export function getBuildingImagePath(themeId, type, level) {
+  const theme = getTheme(themeId);
+  return `${theme.assetDir}/${type}_lv${level}.png`;
+}
+
+/* ---------------------------------------------------------------------------
+   金幣規則（雙軌：coins 可花費 / totalCoins 累計）
    ------------------------------------------------------------------------- */
 export const COIN_RULES = {
   logPlain: 3,          // 記錄一筆（未達標）
@@ -183,13 +292,26 @@ export const COIN_RULES = {
 };
 
 /* ---------------------------------------------------------------------------
-   金幣里程碑（累計金幣自動解鎖裝飾性內容；不發金幣）
+   金幣里程碑（★ 依「累計」金幣 totalCoins 判定，花錢不會讓成就倒退）
    ------------------------------------------------------------------------- */
 export const MILESTONES = [
-  { id: 'island_dawn', at: 200, kind: 'theme', name: '晨曦島', desc: '解鎖新的島嶼背景主題' },
-  { id: 'island_sunset', at: 600, kind: 'theme', name: '黃昏島', desc: '解鎖新的島嶼背景主題' },
+  { id: 'island_dawn', at: 200, kind: 'title', name: '銀髮城市市長（初試啼聲）', desc: '解鎖城市稱號' },
+  { id: 'island_sunset', at: 600, kind: 'title', name: '金門生活達人', desc: '解鎖城市稱號' },
   { id: 'title_silver_hair', at: 1500, kind: 'title', name: '銀髮城市市長', desc: '解鎖城市稱號' },
 ];
+
+/**
+ * 依累計金幣算出目前擁有的稱號（取最高門檻的那一個）。
+ * @param {number} totalCoins
+ * @returns {object|null}
+ */
+export function getTitleFor(totalCoins) {
+  let best = null;
+  for (const m of MILESTONES) {
+    if (totalCoins >= m.at) best = m;
+  }
+  return best;
+}
 
 /* ---------------------------------------------------------------------------
    朋友 NPC（累積茶館 social 紀錄解鎖）

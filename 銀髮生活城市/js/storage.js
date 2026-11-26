@@ -16,7 +16,7 @@
  * 完整 schema 見 DATA_SCHEMA.md。
  * ========================================================================= */
 
-import { APP } from './config.js';
+import { APP, DEFAULT_THEME_ID } from './config.js';
 import { localDateKey } from './date.js';
 
 export const STORES = {
@@ -181,8 +181,8 @@ export async function setMeta(key, value) {
 }
 
 const DEFAULT_PROFILE = {
-  coins: 0,
-  totalEarned: 0,
+  coins: 0,          // 可花費金幣（主題館餘額）—— 購買主題時會減少
+  totalCoins: 0,     // ★ 歷史累計金幣（只增不減）—— 里程碑一律看這個
   lastActiveDateKey: null,
   installedAt: 0,
   schemaVersion: APP.schemaVersion,
@@ -190,28 +190,137 @@ const DEFAULT_PROFILE = {
 
 export async function getProfile() {
   const p = await getMeta('profile', null);
-  return { ...DEFAULT_PROFILE, ...(p || {}) };
+  const merged = { ...DEFAULT_PROFILE, ...(p || {}) };
+  // ★ 相容舊存檔：totalEarned → totalCoins
+  if (p && p.totalEarned != null && merged.totalCoins === 0) {
+    merged.totalCoins = Number(p.totalEarned) || 0;
+  }
+  delete merged.totalEarned;
+  return merged;
 }
 
 /** 更新 profile（淺合併） */
 export async function updateProfile(patch) {
   const cur = await getProfile();
   const next = { ...cur, ...patch };
+  delete next.totalEarned;
   await setMeta('profile', next);
   return next;
 }
 
-/** 加金幣。回傳新的 { coins, totalEarned } */
+/**
+ * 加金幣（★ 雙軌：coins 與 totalCoins 同時增加）。
+ * @param {number} amount
+ * @returns {Promise<{coins:number, totalCoins:number}>}
+ */
 export async function addCoins(amount) {
   return runTx(STORES.META, 'readwrite', async (s) => {
     const cur = await reqP(s[STORES.META].get('profile'));
-    const profile = { ...DEFAULT_PROFILE, ...(cur ? cur.value : {}) };
+    const raw = cur ? cur.value : {};
+    const profile = {
+      ...DEFAULT_PROFILE,
+      ...raw,
+      totalCoins: Number(raw.totalCoins ?? raw.totalEarned ?? 0) || 0,
+    };
+    delete profile.totalEarned;
     const gain = Math.max(0, Number(amount) || 0);
     profile.coins = Math.max(0, (Number(profile.coins) || 0) + gain);
-    profile.totalEarned = Math.max(0, (Number(profile.totalEarned) || 0) + gain);
+    profile.totalCoins = Math.max(0, (Number(profile.totalCoins) || 0) + gain);
     await reqP(s[STORES.META].put({ key: 'profile', value: profile }));
-    return { coins: profile.coins, totalEarned: profile.totalEarned };
+    return { coins: profile.coins, totalCoins: profile.totalCoins };
   });
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 主題包狀態
+   ------------------------------------------------------------------------- */
+
+/** 目前使用的主題 id（預設 'kinmen'） */
+export async function getActiveTheme() {
+  const id = await getMeta('activeTheme', DEFAULT_THEME_ID);
+  return typeof id === 'string' && id ? id : DEFAULT_THEME_ID;
+}
+
+/** 切換主題（只改 activeTheme，資料不動 → 畫面即時反映） */
+export async function setActiveTheme(themeId) {
+  await setMeta('activeTheme', themeId);
+  return themeId;
+}
+
+/** 已解鎖（免費或已購買）的主題 id 清單 */
+export async function getUnlockedThemes() {
+  const list = await getMeta('unlockedThemes', [DEFAULT_THEME_ID]);
+  if (!Array.isArray(list) || !list.length) return [DEFAULT_THEME_ID];
+  return list;
+}
+
+/**
+ * ★ 購買主題：扣 `coins` ＋ 把主題 id 寫入 `unlockedThemes`，
+ * **同一個交易**裡完成（失敗整筆回滾，不會「扣了錢沒買到」）。
+ *
+ * ★ `totalCoins` **完全不動** → 里程碑（稱號）不會倒退。
+ *
+ * @param {string} themeId
+ * @param {number} cost
+ * @returns {Promise<{ok:boolean, reason?:string, coins?:number, totalCoins?:number}>}
+ */
+export async function purchaseTheme(themeId, cost) {
+  return runTx(STORES.META, 'readwrite', async (s) => {
+    const cur = await reqP(s[STORES.META].get('profile'));
+    const raw = cur ? cur.value : {};
+    const profile = {
+      ...DEFAULT_PROFILE,
+      ...raw,
+      totalCoins: Number(raw.totalCoins ?? raw.totalEarned ?? 0) || 0,
+    };
+    delete profile.totalEarned;
+
+    const price = Math.max(0, Number(cost) || 0);
+    const coins = Number(profile.coins) || 0;
+    if (coins < price) {
+      return { ok: false, reason: 'not-enough', coins, totalCoins: profile.totalCoins };
+    }
+
+    const unlockedRaw = await reqP(s[STORES.META].get('unlockedThemes'));
+    const unlocked = Array.isArray(unlockedRaw?.value) && unlockedRaw.value.length
+      ? [...unlockedRaw.value]
+      : [DEFAULT_THEME_ID];
+    if (!unlocked.includes(themeId)) unlocked.push(themeId);
+
+    profile.coins = coins - price;
+    // ★ totalCoins 不變（里程碑只看累計值）
+    await reqP(s[STORES.META].put({ key: 'profile', value: profile }));
+    await reqP(s[STORES.META].put({ key: 'unlockedThemes', value: unlocked }));
+
+    return {
+      ok: true, coins: profile.coins, totalCoins: profile.totalCoins, unlockedThemes: unlocked,
+    };
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 棋盤（grid）
+   ------------------------------------------------------------------------- */
+export async function getGrid() {
+  return runTx(STORES.GRID, 'readonly', (s) => reqP(s[STORES.GRID].getAll()));
+}
+
+/** 放入／更新一格（★ 只存 { row, col, type, level, ... }，不存圖片路徑或名稱） */
+export async function putGridCell(cell) {
+  await runTx(STORES.GRID, 'readwrite', (s) => reqP(s[STORES.GRID].put(cell)));
+  return cell;
+}
+
+/** 移除一格 */
+export async function removeGridCell(row, col) {
+  await runTx(STORES.GRID, 'readwrite', (s) => reqP(s[STORES.GRID].delete([row, col])));
+  return true;
+}
+
+/** 取得一格 */
+export async function getGridCell(row, col) {
+  const cell = await runTx(STORES.GRID, 'readonly', (s) => reqP(s[STORES.GRID].get([row, col])));
+  return cell || null;
 }
 
 export async function getSettings() {
@@ -427,18 +536,6 @@ export async function getUnlockedFriends() {
 export async function putFriend(friend) {
   await runTx(STORES.FRIENDS, 'readwrite', (s) => reqP(s[STORES.FRIENDS].put(friend)));
   return friend;
-}
-
-/* ---------------------------------------------------------------------------
-   grid（Phase 2 使用；Phase 1 先建好表）
-   ------------------------------------------------------------------------- */
-export async function getGrid() {
-  return runTx(STORES.GRID, 'readonly', (s) => reqP(s[STORES.GRID].getAll()));
-}
-
-export async function putGridCell(cell) {
-  await runTx(STORES.GRID, 'readwrite', (s) => reqP(s[STORES.GRID].put(cell)));
-  return cell;
 }
 
 /* ---------------------------------------------------------------------------
