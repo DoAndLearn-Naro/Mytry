@@ -11,7 +11,7 @@
  *   避免初次安裝時下載 24 張圖；Emoji Fallback 保證未快取時也不會破圖。
  * ========================================================================= */
 
-const CACHE_VERSION = 'silver-city-v2';
+const CACHE_VERSION = 'silver-city-v3';
 
 const CORE_ASSETS = [
   './',
@@ -48,6 +48,15 @@ const CORE_ASSETS = [
  */
 const ASSET_PATTERN = /\/assets\/buildings\/[^/]+\/[^/]+\.png$/;
 
+/**
+ * ★ 兄弟專案子路徑：**一律不攔截**（避免把別人的頁面存成自己的 App Shell，
+ *   造成「點進去卻停留在首頁」）。
+ */
+const SIBLING_PATHS = ['/life-garden/', '/warm-home/', '/home/'];
+function isSiblingPath(pathname) {
+  return SIBLING_PATHS.some((p) => pathname.includes(p));
+}
+
 // 安裝：預先快取核心資源
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -81,13 +90,20 @@ self.addEventListener('fetch', (event) => {
   // 跨域資源不攔截
   if (url.origin !== self.location.origin) return;
 
+  // ★ 兄弟專案一律放行
+  if (isSiblingPath(url.pathname)) return;
+
   // 導覽請求：network-first
   if (request.mode === 'navigate') {
+    // ★ 只快取「本專案自己的頁面」當 App Shell
+    const isOwnPage = url.pathname.startsWith(self.registration.scope);
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
+          if (isOwnPage) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./'))),

@@ -10,6 +10,10 @@
    ========================================================================== */
 .city {
   margin-top: 4px;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 .city__head {
   display: flex;
@@ -18,6 +22,7 @@
   gap: 10px;
   flex-wrap: wrap;
   margin-bottom: 8px;
+  flex: 0 0 auto;              /* ★ 標題不參與壓縮 */
 }
 .city__title {
   font-size: var(--fs-h3);
@@ -27,7 +32,15 @@
   font-size: var(--fs-note);
   color: var(--c-ink-soft);
 }
-.city__boardwrap { position: relative; }
+/* ★ 棋盤容器：吃掉所有剩餘高度，棋盤再依這個高度等比縮放 */
+.city__boardwrap {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
 
 /* ==========================================================================
    5×5 棋盤
@@ -37,6 +50,10 @@
   grid-template-columns: repeat(5, 1fr);
   gap: 6px;
   padding: 8px;
+  /* ★ 棋盤邊長由 JS 依「頂列 + 底部三鍵的剩餘高度」等比計算 */
+  width: var(--board-size, 100%);
+  height: var(--board-size, auto);
+  max-width: 100%;
   background: var(--board-bg, #e9f0f5);
   border: 2px solid var(--board-line, #bfd4e1);
   border-radius: var(--radius);
@@ -171,6 +188,7 @@
 .city__banner {
   position: static;
   z-index: 5;
+  flex: 0 0 auto;              /* ★ 橫幅不參與壓縮，棋盤會自動縮小讓位 */
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -569,9 +587,68 @@
   background: var(--c-surface-2);
 }
 .menu__friend.is-locked { opacity: 0.65; }
-.menu__friend-avatar { font-size: 1.6rem; }
+.menu__friend-avatar {
+  font-size: 1.6rem;
+  line-height: 1;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--friend-color, var(--c-surface));
+  border: 2px solid var(--c-line);
+}
+.menu__friend-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
 .menu__friend-name { font-size: var(--fs-body); font-weight: 800; }
-.menu__friend-state { font-size: 0.78rem; color: var(--c-ink-soft); margin-left: auto; }
+.menu__friend-state { font-size: 0.78rem; color: var(--c-ink-soft); }
+.menu__friend-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+.menu__friend-actions .btn {
+  min-height: var(--tap-min);
+  font-size: var(--fs-note);
+  padding: 8px 14px;
+}
+
+/* ==========================================================================
+    ★ 頭像 / 顏色選擇器（新增・編輯朋友）
+   ========================================================================== */
+.picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.picker__item {
+  width: 56px;
+  height: 56px;
+  min-width: 56px;
+  min-height: 56px;
+  display: grid;
+  place-items: center;
+  border: 3px solid var(--c-line);
+  border-radius: 50%;
+  background: var(--c-surface);
+  font-size: 1.8rem;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+}
+.picker__item:active { transform: scale(0.94); }
+.picker__item.is-on {
+  border-color: var(--c-brand);
+  box-shadow: 0 0 0 3px rgba(180, 101, 63, 0.35);
+}
+.picker__item--color { font-size: 1rem; }
 
 /* ==========================================================================
    朋友 NPC（漫步 + 點擊關心）
@@ -587,8 +664,12 @@
   overflow: hidden;
   padding: 4px 2px;
   border-top: 2px dashed var(--c-line);
+  flex: 0 0 auto;              /* ★ 朋友列不參與壓縮 */
 }
 .friends.is-hidden { display: none; }
+.friends[hidden] { display: none !important; }
+/* ★ 螢幕太矮時朋友列（NPC）先讓位，確保棋盤每一格仍是 ≥48px 的觸控目標 */
+.friends.is-compact { display: none; }
 .friend {
   position: relative;
   flex: 0 0 auto;
@@ -609,6 +690,10 @@
   font-size: 2rem;
   line-height: 1;
   display: inline-block;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--friend-color, transparent);
   /* ★ 只有頭像在動，按鈕的觸控熱區完全不動 */
   animation: friend-walk 3.2s ease-in-out infinite;
 }

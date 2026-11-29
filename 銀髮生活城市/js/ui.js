@@ -17,6 +17,7 @@ import {
   getTheme, getThemeList, CHEERS, MEDICATION_TEMPLATES, MEDICATION_LIMITS,
   MEDICINE_SAFE_INTERVAL_MINUTES, SNOOZE_MINUTES, VAULT_QUICK_AMOUNTS,
   SOCIAL_METHODS, getReminderTimes, syncReminderTimes,
+  FRIEND_AVATARS, FRIEND_COLORS, FRIEND_COLOR_NAMES,
 } from './config.js';
 import { formatHeaderDate, formatCompactDate, formatClock, localDateKey } from './date.js';
 import {
@@ -36,7 +37,7 @@ import {
 } from './grid.js';
 import { getThemeState, switchTheme, buyTheme, applyBoardPalette } from './theme.js';
 import { checkMilestones, getCurrentTitle } from './milestones.js';
-import { seedFriends, syncFriends } from './friends.js';
+import { seedFriends, syncFriends, addFriend, updateFriend, removeFriend } from './friends.js';
 import {
   buildMedicationIcs, buildSnoozeIcs, downloadTextFile, medicationIcsFilename,
 } from './ics.js';
@@ -128,6 +129,18 @@ const el = {
   menuModal: $('menu-modal'),
   menuList: $('menu-list'),
 
+  // 朋友名單（新增／編輯／刪除）
+  friendsModal: $('friends-modal'),
+  friendsList: $('friends-list'),
+  friendsAdd: $('friends-add'),
+  friendEditModal: $('friend-edit-modal'),
+  friendEditTitle: $('friend-edit-title'),
+  friendName: $('friend-name'),
+  friendAvatars: $('friend-avatars'),
+  friendColors: $('friend-colors'),
+  friendSave: $('friend-save'),
+  friendEditNote: $('friend-edit-note'),
+
   // 藥品方案
   medSetupModal: $('med-setup-modal'),
   medSetupName: $('med-setup-name'),
@@ -160,7 +173,7 @@ const el = {
 let currentThemeId = 'kinmen';
 let placingItem = null;        // 放置模式：待放的建築
 let movingCell = null;         // 搬家模式：來源格
-let detailCell = null;         // 詳情視窗操作的格子
+let detailCell = null;         // 詳情視窗操作的格子（含 type / level）
 let pendingDedupe = null;      // 防呆確認待寫入的資料
 let pendingNoteBuilding = null;// 零斷點蓋房：剛拿到的建築
 let medDraft = null;           // 藥品方案草稿
@@ -168,6 +181,7 @@ let confirmAction = null;
 let friendTalkTimer = null;
 let npcRemindTimer = null;
 let snoozeShown = false;       // 延後提醒是否已彈過
+let friendDraft = null;        // 朋友編輯草稿（新增／修改）
 
 /* ---------------------------------------------------------------------------
    Toast / announce
@@ -191,9 +205,18 @@ export function announce(message) {
 /* ---------------------------------------------------------------------------
    Modal 開關
    ------------------------------------------------------------------------- */
+/**
+ * ★ Modal 疊層計數器：後開的視窗一定蓋在先開的上面。
+ * （朋友名單 → 刪除確認、朋友名單 → 編輯，都會疊兩層視窗）
+ */
+let modalZ = 60;
+
 function openModal(node, trigger) {
   node.__returnFocus = trigger || document.activeElement;
   node.hidden = false;
+  modalZ += 1;
+  if (modalZ > 200) modalZ = 61;
+  node.style.zIndex = String(modalZ);
   document.body.style.overflow = 'hidden';
   const first = node.querySelector('button, input, [tabindex]');
   if (first) first.focus({ preventScroll: true });
@@ -201,7 +224,11 @@ function openModal(node, trigger) {
 
 function closeModal(node) {
   node.hidden = true;
-  if (!document.querySelector('.modal:not([hidden])')) document.body.style.overflow = '';
+  node.style.zIndex = '';
+  if (!document.querySelector('.modal:not([hidden])')) {
+    document.body.style.overflow = '';
+    modalZ = 60;
+  }
   const back = node.__returnFocus;
   if (back && back.focus) back.focus({ preventScroll: true });
   node.__returnFocus = null;
@@ -226,9 +253,101 @@ function syncTopbarHeight() {
   if (h > 0) document.documentElement.style.setProperty('--topbar-h', `${h}px`);
 }
 
+/**
+ * ★ 量測底部三鍵列的**完整**高度（含自己的 padding 與 iOS 安全區）
+ *   → .main 的 padding-bottom 直接用這個值 → 三鍵列永遠不會蓋到棋盤。
+ */
+function syncThumbbarHeight() {
+  const bar = document.querySelector('.thumbbar');
+  if (!bar) return;
+  const h = Math.round(bar.getBoundingClientRect().height);
+  if (h > 0) document.documentElement.style.setProperty('--thumbbar-h', `${h}px`);
+}
+
+/** ★ 5×5 棋盤的最小邊長：5 × 48px 觸控下限 + 間距 + 內距 + 邊框 */
+const MIN_BOARD_SIZE = 5 * 48 + 4 * 6 + 8 * 2 + 2 * 2;   // = 284px
+
+/** ★ 朋友列「展開時」的高度（含 margin-top）—— 收起時要靠它還原 */
+let friendsNaturalH = 0;
+
+/**
+ * ★ 棋盤等比縮放：把棋盤邊長設定成「容器可用寬／高」中較小的一個。
+ * 容器（.city__boardwrap）的高度 = 頂列 + 標題 + 朋友列 + 底部三鍵扣掉後的剩餘高度，
+ * 因此 375×667 / 390×844 等常見手機尺寸都能「剛好一屏、零捲動」。
+ *
+ * ★ 若剩餘高度連最小棋盤都放不下 → 讓「朋友列」（NPC 是裝飾性的）先讓位，
+ *   確保每一格仍是 ≥ 48×48px 的觸控目標（AGENTS.md §2.2）。
+ *
+ * ★ 高度一律由「.city 容器高度 − 標題 − 橫幅 − 朋友列」算出來，
+ *   不依賴棋盤自己的尺寸 → 不會互相影響、沒有回饋迴圈。
+ */
+function fitBoard() {
+  const board = el.board;
+  const wrap = board ? board.parentElement : null;
+  if (!wrap) return;
+  const w = wrap.clientWidth;
+  if (!w) return;
+
+  const city = wrap.parentElement;              // .city
+  if (!city) return;
+  const cityH = city.clientHeight;
+  if (!cityH) return;
+
+  const head = city.querySelector('.city__head');
+  const headMB = head ? (parseFloat(getComputedStyle(head).marginBottom) || 0) : 0;
+  const headH = head ? head.offsetHeight + headMB : 0;
+
+  const banner = el.cityBanner;
+  const bannerH = banner && !banner.hidden
+    ? banner.offsetHeight + (parseFloat(getComputedStyle(banner).marginTop) || 0)
+    : 0;
+
+  const friendsMB = parseFloat(getComputedStyle(el.friends).marginTop) || 0;
+  const compact = el.friends.classList.contains('is-compact');
+  if (!compact) friendsNaturalH = el.friends.offsetHeight + friendsMB;  // 記住展開時的高度
+  const friendsH = compact ? 0 : friendsNaturalH;
+
+  let avail = cityH - headH - bannerH - friendsH;
+
+  if (!compact && avail < MIN_BOARD_SIZE) {
+    el.friends.classList.add('is-compact');     // ★ 朋友列讓位
+    avail = cityH - headH - bannerH;
+  } else if (compact && (cityH - headH - bannerH - friendsNaturalH) >= MIN_BOARD_SIZE) {
+    el.friends.classList.remove('is-compact');
+    avail = cityH - headH - bannerH - friendsNaturalH;
+  }
+
+  const size = Math.floor(Math.max(MIN_BOARD_SIZE, Math.min(w, avail)));
+  document.documentElement.style.setProperty('--board-size', `${size}px`);
+}
+
+/** 量測版面尺寸（頂列、底部三鍵、棋盤） */
+function syncLayout() {
+  syncTopbarHeight();
+  syncThumbbarHeight();
+  fitBoard();
+}
+
 /* =========================================================================
    ★ 5×5 棋盤
    ========================================================================= */
+
+/**
+ * ★ 純建築顯示名稱（**不含**任何無障礙操作提示）。
+ *
+ * 例：紅磚豬公與酒甕（Lv.1）
+ *
+ * ★ 為什麼要獨立一個函式？
+ *   格子（.cell）的 `aria-label` 為了讓螢幕閱讀器讀懂操作，會多帶一句
+ *   「點一下查看」。如果彈窗文案直接拿 `aria-label` 來用，就會出現
+ *   「確定要拆除【紅磚豬公與酒甕，金庫 Lv.1。點一下查看】嗎？」這種
+ *   把操作提示外洩到文案裡的怪字串。
+ *   → **彈窗文案一律呼叫本函式**，不可直接讀 aria-label。
+ */
+function buildingDisplayName(type, level) {
+  const name = getBuildingName(currentThemeId, type, level);
+  return `${name}（Lv.${level}）`;
+}
 
 /** 建立一顆棋盤格 */
 function buildCell(cell, index) {
@@ -250,7 +369,7 @@ function buildCell(cell, index) {
   }
 
   const category = getCategory(cell.type);
-  const name = getBuildingName(currentThemeId, cell.type, cell.level);
+  const displayName = buildingDisplayName(cell.type, cell.level);
 
   node.dataset.row = String(cell.row);
   node.dataset.col = String(cell.col);
@@ -280,7 +399,9 @@ function buildCell(cell, index) {
   lv.textContent = `Lv.${cell.level}`;
   node.appendChild(lv);
 
-  node.setAttribute('aria-label', `${name}，${category.name} Lv.${cell.level}。點一下查看`);
+  node.setAttribute('aria-label', `${displayName}，${category.name}。點一下查看`);
+  // ★ 純顯示名稱另外存一份（彈窗文案用，不可混用 aria-label）
+  node.dataset.name = displayName;
   node.addEventListener('click', () => onCellClick(cell, index));
   return node;
 }
@@ -338,6 +459,8 @@ async function renderBoard() {
   el.btnLeft.setAttribute('aria-label',
     pending.length ? `蓋房子，倉庫有 ${pending.length} 棟待放置`
       : (candidates.length ? `合併建築，有 ${candidates.length} 組可以合併` : '合併建築，目前沒有可以合併的'));
+  // ★ 棋盤要依「頂列 + 底部三鍵的剩餘高度」等比縮放
+  fitBoard();
 }
 
 /**
@@ -390,7 +513,8 @@ async function renderBuildingReminders(board) {
    ★ 建築放大詳情 / 搬家 / 拆除 / 退休
    ========================================================================= */
 function onBuildingClick(cell) {
-  detailCell = { row: cell.row, col: cell.col };
+  // ★ 連 type / level 一起存下來 → 彈窗文案不必再去 DOM 挖 aria-label
+  detailCell = { row: cell.row, col: cell.col, type: cell.type, level: cell.level };
   const category = getCategory(cell.type);
   const name = getBuildingName(currentThemeId, cell.type, cell.level);
   const theme = getTheme(currentThemeId);
@@ -467,12 +591,16 @@ function showBanner(text, cancelLabel, onCancel) {
   el.cityBanner.append(span, cancel);
   // ★ 降躁：模式期間隱藏朋友 NPC
   el.friends.classList.add('is-hidden');
+  // ★ 橫幅出現 → 棋盤要縮小讓位
+  fitBoard();
 }
 
 function hideBanner() {
   el.cityBanner.hidden = true;
   el.cityBanner.innerHTML = '';
   el.friends.classList.remove('is-hidden');
+  // ★ 橫幅消失 → 棋盤恢復
+  fitBoard();
 }
 /** 放置模式 */
 function enterPlacingMode(item) {
@@ -480,7 +608,7 @@ function enterPlacingMode(item) {
   sfxTap();
   el.board.classList.add('is-placing');
   showBanner(
-    `請點一個空格，放置【${getBuildingName(currentThemeId, item.type, item.level)}】`,
+    `請點一個空格，放置【${buildingDisplayName(item.type, item.level)}】`,
     '✕ 取消',
     () => { placingItem = null; el.board.classList.remove('is-placing'); hideBanner(); renderBoard(); },
   );
@@ -497,7 +625,7 @@ async function doPlace(row, col) {
   await markWarehousePlaced(placingItem.id);
   sfxReward();
   vibrate(60);
-  announce(`已放置 ${getBuildingName(currentThemeId, placingItem.type, placingItem.level)}`);
+  announce(`已放置 ${buildingDisplayName(placingItem.type, placingItem.level)}`);
   toast('放好了！城市又長大一點～', 'good');
   placingItem = null;
   el.board.classList.remove('is-placing');
@@ -510,12 +638,14 @@ async function doPlace(row, col) {
 function onDemolish() {
   if (!detailCell) return;
   const { row, col } = detailCell;
-  const node = el.board.querySelector(`[data-row="${row}"][data-col="${col}"]`);
-  const name = node ? node.getAttribute('aria-label') : '這棟建築';
+  // ★ 純顯示名稱（不含「點一下查看」等無障礙操作提示）
+  const label = detailCell.type
+    ? buildingDisplayName(detailCell.type, detailCell.level)
+    : '這棟建築';
   closeModal(el.buildingModal);
   openConfirm({
     title: '確定要拆除嗎？',
-    text: `確定要拆除【${name}】嗎？\n拆除後就沒有了，也不會退還金幣喔。`,
+    text: `確定要拆除【${label}】嗎？\n拆除後就沒有了，也不會退還金幣喔。`,
     okLabel: '🧹 確定拆除',
     cancelLabel: '❌ 不要拆',
     onOk: async () => {
@@ -523,7 +653,7 @@ function onDemolish() {
       if (r.ok) {
         sfxError();
         toast('已經拆掉了', 'good');
-        announce(`已拆除 ${getBuildingName(currentThemeId, r.cell.type, r.cell.level)}`);
+        announce(`已拆除 ${buildingDisplayName(r.cell.type, r.cell.level)}`);
       }
       await renderBoard();
       await renderTopbar();
@@ -535,12 +665,14 @@ function onDemolish() {
 function onRetire() {
   if (!detailCell) return;
   const { row, col } = detailCell;
-  const node = el.board.querySelector(`[data-row="${row}"][data-col="${col}"]`);
-  const name = node ? node.getAttribute('aria-label') : '這棟建築';
+  // ★ 純顯示名稱（不含「點一下查看」等無障礙操作提示）
+  const label = detailCell.type
+    ? buildingDisplayName(detailCell.type, detailCell.level)
+    : '這棟建築';
   closeModal(el.buildingModal);
   openConfirm({
     title: '確定要退休嗎？',
-    text: `確定要退休【${name}】嗎？\n退休後會得到 500 金幣，\n這棟建築會永久收藏起來喔。`,
+    text: `確定要退休【${label}】嗎？\n退休後會得到 500 金幣，\n這棟建築會永久收藏起來喔。`,
     okLabel: '💰 確定退休',
     cancelLabel: '❌ 先不要',
     onOk: async () => {
@@ -794,10 +926,26 @@ async function renderSocialStep(body, type) {
   if (!unlocked.length) {
     const hint = document.createElement('p');
     hint.className = 'empty';
-    hint.textContent = '多跟朋友聯絡，就會有朋友來找你聊天喔～';
+    // ★ 名單可以被刪到 0 人 → 引導去新增第一位朋友
+    hint.textContent = friends.length
+      ? '還沒有可以聊天的朋友喔～多記幾次茶館紀錄，他們就會來找您聊天了。'
+      : '還沒有朋友喔～按下面的「👥 朋友名單」把第一位朋友加進來吧！';
     section.appendChild(hint);
   }
   section.appendChild(row);
+
+  // ★ 朋友名單入口（新增／編輯／刪除朋友）
+  const manageBtn = document.createElement('button');
+  manageBtn.type = 'button';
+  manageBtn.className = 'btn btn--ghost btn--block';
+  manageBtn.textContent = '👥 朋友名單（新增／修改／刪除）';
+  manageBtn.addEventListener('click', () => {
+    sfxTap();
+    closeModal(el.noteModal);
+    showFriendsList();
+  });
+  section.appendChild(manageBtn);
+
   body.appendChild(section);
 
   // 互動方式快捷
@@ -1419,6 +1567,14 @@ async function renderFriends() {
   const socialLogs = await getLogsByType('social', 999);
   const socialCount = socialLogs.length;
 
+  // ★ 邊界：名單可以被刪到 0 人 → 安全隱藏 NPC，不報錯
+  if (!friends.length) {
+    el.friends.hidden = true;
+    fitBoard();
+    return;
+  }
+  el.friends.hidden = false;
+
   const unlocked = friends
     .filter((f) => Number(f.unlocked) === 1)
     .sort((a, b) => (a.unlockAtSocialCount || 0) - (b.unlockAtSocialCount || 0));
@@ -1428,6 +1584,7 @@ async function renderFriends() {
     hint.className = 'quick__hint';
     hint.textContent = `多跟朋友聯絡（${socialCount} 次），就會有朋友來找你聊天喔～`;
     el.friends.appendChild(hint);
+    fitBoard();
     return;
   }
 
@@ -1439,7 +1596,8 @@ async function renderFriends() {
 
     const avatar = document.createElement('span');
     avatar.className = 'friend__avatar';
-    avatar.textContent = f.avatar;
+    avatar.textContent = f.avatar || FRIEND_AVATARS[0];
+    if (f.color) avatar.style.setProperty('--friend-color', f.color);
     const label = document.createElement('span');
     label.className = 'friend__name';
     label.textContent = f.name;
@@ -1448,6 +1606,8 @@ async function renderFriends() {
     btn.addEventListener('click', () => onFriendTalk(f));
     el.friends.appendChild(btn);
   }
+  // ★ 朋友列高度變了 → 棋盤要重新算
+  fitBoard();
 }
 
 /** 點擊朋友 → 說話 */
@@ -1563,55 +1723,177 @@ function openMenu() {
   openModal(el.menuModal, null);
 }
 
-/** 朋友名單 */
+/** 朋友名單（新增／編輯／刪除） */
 async function showFriendsList() {
+  await renderFriendsList();
+  openModal(el.friendsModal, null);
+}
+
+/**
+ * ★ 畫出朋友名單清單。
+ * 邊界：允許刪到 0 人 → 顯示「新增第一位朋友」的引導。
+ */
+async function renderFriendsList() {
   const friends = await getFriends();
   const all = friends.sort((a, b) => (a.unlockAtSocialCount || 0) - (b.unlockAtSocialCount || 0));
+  el.friendsList.innerHTML = '';
 
-  const body = document.createElement('div');
-  body.className = 'menu__list';
+  // ★ 累積茶館紀錄筆數（解鎖階梯的依據）
+  const socialCount = (await getLogsByType('social', 9999)).length;
+
+  if (!all.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '還沒有朋友喔～按下面的「➕ 新增朋友」，把您想聊天的人加進來吧！';
+    el.friendsList.appendChild(empty);
+    return;
+  }
+
   for (const f of all) {
     const unlocked = Number(f.unlocked) === 1;
     const row = document.createElement('div');
     row.className = 'menu__friend' + (unlocked ? '' : ' is-locked');
-    row.innerHTML =
-      `<span class="menu__friend-avatar">${f.avatar}</span>` +
-      `<span class="menu__friend-name">${f.name}</span>` +
-      `<span class="menu__friend-state">${unlocked ? `已認識 · 互動 ${f.interactCount || 0} 次` : `再記 ${Math.max(0, (f.unlockAtSocialCount || 0) - countSocialLogs(f))} 次茶館紀錄就會認識`}</span>`;
-    body.appendChild(row);
-  }
 
-  const wrap = document.createElement('div');
-  wrap.className = 'modal__body';
-  wrap.appendChild(body);
-  const modal = document.createElement('div');
-  modal.className = 'modal';
-  modal.setAttribute('role', 'dialog');
-  modal.setAttribute('aria-modal', 'true');
-  modal.innerHTML = '<div class="modal__backdrop"></div>';
-  const panel = document.createElement('div');
-  panel.className = 'modal__panel';
-  const head = document.createElement('header');
-  head.className = 'modal__head';
-  head.innerHTML = '<h2 class="modal__title">👥 朋友名單</h2>';
-  const closeBtn = document.createElement('button');
-  closeBtn.className = 'modal__close';
-  closeBtn.type = 'button';
-  closeBtn.setAttribute('aria-label', '關閉朋友名單');
-  closeBtn.textContent = '✕';
-  closeBtn.addEventListener('click', () => closeModal(modal));
-  head.appendChild(closeBtn);
-  panel.append(head, wrap);
-  modal.appendChild(panel);
-  document.body.appendChild(modal);
-  modal.querySelector('.modal__backdrop').addEventListener('click', () => closeModal(modal));
-  openModal(modal, null);
+    const avatar = document.createElement('span');
+    avatar.className = 'menu__friend-avatar';
+    avatar.setAttribute('aria-hidden', 'true');
+    avatar.textContent = f.avatar || FRIEND_AVATARS[0];
+    if (f.color) avatar.style.setProperty('--friend-color', f.color);
+
+    const text = document.createElement('span');
+    text.className = 'menu__friend-text';
+    const name = document.createElement('span');
+    name.className = 'menu__friend-name';
+    name.textContent = f.name;
+    const state = document.createElement('span');
+    state.className = 'menu__friend-state';
+    state.textContent = unlocked
+      ? `已認識 · 互動 ${f.interactCount || 0} 次`
+      : `再記 ${Math.max(0, (f.unlockAtSocialCount || 0) - socialCount)} 次茶館紀錄就會認識`;
+    text.append(name, state);
+
+    const actions = document.createElement('div');
+    actions.className = 'menu__friend-actions';
+
+    const editBtn = document.createElement('button');
+    editBtn.type = 'button';
+    editBtn.className = 'btn btn--soft';
+    editBtn.textContent = '✏️ 編輯';
+    editBtn.setAttribute('aria-label', `編輯朋友 ${f.name}`);
+    editBtn.addEventListener('click', () => { sfxTap(); openFriendEditor(f); });
+
+    const delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'btn btn--danger';
+    delBtn.textContent = '🗑️ 刪除';
+    delBtn.setAttribute('aria-label', `刪除朋友 ${f.name}`);
+    delBtn.addEventListener('click', () => { sfxTap(); confirmDeleteFriend(f); });
+
+    actions.append(editBtn, delBtn);
+    row.append(avatar, text, actions);
+    el.friendsList.appendChild(row);
+  }
 }
 
-/** 取得茶館紀錄筆數 */
-let socialLogCount = 0;
-function countSocialLogs() {
-  return socialLogCount;
+/**
+ * ★ 開啟朋友編輯視窗。
+ * @param {object|null} friend 傳 null = 新增；傳物件 = 編輯
+ */
+function openFriendEditor(friend) {
+  friendDraft = {
+    id: friend ? friend.id : null,
+    name: friend ? friend.name : '',
+    avatar: friend ? (friend.avatar || FRIEND_AVATARS[0]) : FRIEND_AVATARS[0],
+    color: friend ? (friend.color || FRIEND_COLORS[0]) : FRIEND_COLORS[0],
+  };
+  el.friendEditTitle.textContent = friend ? '✏️ 編輯朋友' : '➕ 新增朋友';
+  el.friendName.value = friendDraft.name;
+  el.friendEditNote.textContent = friend
+    ? '名字、頭像跟顏色都可以自己改，改完按「💾 儲存」。'
+    : '輸入名字，選一個頭像跟顏色，按「💾 儲存」就完成了。';
+  renderFriendPickers();
+  openModal(el.friendEditModal, null);
+  el.friendName.focus({ preventScroll: true });
+}
+
+/** 畫出頭像 / 顏色選擇器 */
+function renderFriendPickers() {
+  el.friendAvatars.innerHTML = '';
+  for (const av of FRIEND_AVATARS) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'picker__item' + (av === friendDraft.avatar ? ' is-on' : '');
+    b.textContent = av;
+    b.setAttribute('aria-label', `頭像 ${av}`);
+    b.setAttribute('aria-pressed', av === friendDraft.avatar ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      sfxTap();
+      friendDraft.avatar = av;
+      renderFriendPickers();
+    });
+    el.friendAvatars.appendChild(b);
+  }
+
+  el.friendColors.innerHTML = '';
+  FRIEND_COLORS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'picker__item picker__item--color' + (c === friendDraft.color ? ' is-on' : '');
+    b.style.background = c;
+    b.setAttribute('aria-label', FRIEND_COLOR_NAMES[i] || '顏色');
+    b.setAttribute('aria-pressed', c === friendDraft.color ? 'true' : 'false');
+    b.addEventListener('click', () => {
+      sfxTap();
+      friendDraft.color = c;
+      renderFriendPickers();
+    });
+    el.friendColors.appendChild(b);
+  });
+}
+
+/** 儲存朋友（新增或修改） */
+async function onFriendSave() {
+  if (!friendDraft) return;
+  const isEdit = Boolean(friendDraft.id);
+  const name = el.friendName.value.trim();
+
+  if (!name) {
+    el.friendEditNote.textContent = '請先輸入朋友的名字喔～';
+    el.friendName.focus();
+    return;
+  }
+
+  if (isEdit) {
+    await updateFriend(friendDraft.id, { name, avatar: friendDraft.avatar, color: friendDraft.color });
+    toast(`「${name}」改好了！`, 'good');
+    announce(`朋友 ${name} 已更新`);
+  } else {
+    await addFriend({ name, avatar: friendDraft.avatar, color: friendDraft.color });
+    toast(`新朋友「${name}」加入了！`, 'good');
+    announce(`新朋友 ${name} 已加入`);
+  }
+
+  friendDraft = null;
+  closeModal(el.friendEditModal);
+  await renderFriendsList();
+  await renderFriends();
+}
+
+/** 刪除朋友（★ 二次確認；不刪 logs 歷史紀錄） */
+function confirmDeleteFriend(friend) {
+  openConfirm({
+    title: '確定要刪掉嗎？',
+    text: `確定要刪掉【${friend.name}】嗎？\n刪掉以後，他就不能陪您聊天了。\n（您們以前的紀錄還是會留著喔。）`,
+    okLabel: '🗑️ 確定刪除',
+    cancelLabel: '❌ 不要刪',
+    onOk: async () => {
+      await removeFriend(friend.id);
+      toast(`已經刪掉「${friend.name}」了`, 'good');
+      announce(`已刪除朋友 ${friend.name}`);
+      await renderFriendsList();
+      await renderFriends();
+    },
+  });
 }
 
 /** 切換音效 */
@@ -1908,8 +2190,10 @@ async function onAutoMerge() {
     sfxMerge();
     vibrate([60, 40, 60]);
     const last = result.steps[result.steps.length - 1];
-    announce(`合併了 ${result.merged} 次，得到 ${result.coins} 金幣`);
-    toast(`合併 ${result.merged} 次！得到 ${result.coins} 金幣`, 'good');
+    // ★ 純顯示名稱（不含無障礙操作提示）
+    const mergedName = last ? buildingDisplayName(last.type, last.to) : '';
+    announce(`合併了 ${result.merged} 次，${mergedName} 升級了，得到 ${result.coins} 金幣`);
+    toast(`合併 ${result.merged} 次！${mergedName} 升級了，得到 ${result.coins} 金幣`, 'good');
     if (last) {
       const node = el.board.querySelector(`[data-row="${last.row}"][data-col="${last.col}"]`);
       if (node) node.classList.add('is-new');
@@ -2013,10 +2297,15 @@ export function bindEvents() {
   el.medSetupSave.addEventListener('click', onMedSetupSave);
   el.medSetupIcs.addEventListener('click', onMedSetupIcs);
 
+  // 朋友名單（新增／編輯／刪除）
+  el.friendsAdd.addEventListener('click', () => { sfxTap(); openFriendEditor(null); });
+  el.friendSave.addEventListener('click', () => { onFriendSave().catch(() => {}); });
+
   // 背景點擊關閉
   for (const modal of [
     el.noteModal, el.medSetupModal, el.buildingModal, el.themeModal,
     el.collectionModal, el.warehouseModal, el.menuModal, el.snoozeModal,
+    el.friendsModal, el.friendEditModal,
   ]) {
     const backdrop = modal.querySelector('.modal__backdrop');
     if (backdrop) backdrop.addEventListener('click', () => closeModal(modal));
@@ -2039,6 +2328,8 @@ export function bindEvents() {
     if (!el.snoozeModal.hidden) { closeModal(el.snoozeModal); return; }
     if (!el.medSetupModal.hidden) { closeModal(el.medSetupModal); return; }
     if (!el.medPickModal?.hidden) { closeModal(el.medPickModal); return; }
+    if (!el.friendEditModal.hidden) { friendDraft = null; closeModal(el.friendEditModal); return; }
+    if (!el.friendsModal.hidden) { closeModal(el.friendsModal); return; }
     if (!el.buildingModal.hidden) { closeModal(el.buildingModal); return; }
     if (!el.themeModal.hidden) { closeModal(el.themeModal); return; }
     if (!el.collectionModal.hidden) { closeModal(el.collectionModal); return; }
@@ -2056,7 +2347,8 @@ export function bindEvents() {
     checkSnooze();
   });
 
-  window.addEventListener('resize', syncTopbarHeight);
+  window.addEventListener('resize', syncLayout);
+  window.addEventListener('orientationchange', () => setTimeout(syncLayout, 120));
 }
 
 /* =========================================================================
@@ -2068,6 +2360,8 @@ export async function renderAll() {
   await renderCityTitle();
   await renderFriends();
   await renderNoteSnoozeBadge();
+  // ★ 版面尺寸（頂列 / 底部三鍵 / 棋盤）全部重新量測
+  syncLayout();
 }
 
 export async function init() {
@@ -2092,6 +2386,7 @@ export async function init() {
   bindEvents();
   await renderAll();
   applyBoardPalette(el.board, getTheme(currentThemeId));
+  syncLayout();
 
   // ★ 延後提醒：檢查是否已到期
   await checkSnooze();

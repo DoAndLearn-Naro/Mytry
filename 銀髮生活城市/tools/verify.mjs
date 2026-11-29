@@ -818,6 +818,125 @@ section('V33 — DOM 元素對照表完整性');
 }
 
 /* =========================================================================
+   V34 — 彈窗文案不得外洩無障礙操作提示
+   ========================================================================= */
+section('V34 — 彈窗文案不得外洩無障礙操作提示');
+{
+  const uiSrc4 = read('js/ui.js');
+  const cssAll3 = cssFiles.map(read).join('\n');
+
+  // 1. 不可直接取用 aria-label 當彈窗文案（那是本次 Bug 的根因）
+  const ariaHits = [...uiSrc4.matchAll(/getAttribute\(\s*['"]aria-label['"]\s*\)/g)];
+  check('V34', 'ui.js 不得把 aria-label 當成彈窗文案', ariaHits.length === 0, `${ariaHits.length} 處`);
+
+  // 2. 「點一下查看」只允許出現在 aria-label 一處（★ 註解不算）
+  const uiCode = uiSrc4
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|\s)\/\/.*$/gm, '$1');
+  const hintHits = [...uiCode.matchAll(/點一下查看/g)];
+  check('V34', '「點一下查看」在程式碼中只出現一次（aria-label）', hintHits.length === 1, `${hintHits.length} 處`);
+
+  // 3. 純建築顯示名稱 helper（形如「紅磚豬公與酒甕（Lv.1）」）
+  check('V34', '有純建築顯示名稱 helper（含 Lv.N）',
+    /function buildingDisplayName/.test(uiSrc4) && /（Lv\.\$\{level\}）/.test(uiSrc4));
+
+  // 4. 確認視窗文案不得含「點一下查看」
+  const dialogTexts = [...uiCode.matchAll(/text:\s*`([^`]*)`/g)].map((m) => m[1]);
+  check('V34', '確認視窗文案不含「點一下查看」', dialogTexts.length > 0
+    && dialogTexts.every((t) => !t.includes('點一下查看')));
+
+  // 5. index.html 不得出現該提示
+  check('V34', 'index.html 沒有「點一下查看」', !html.includes('點一下查看'));
+
+  // 6. 拆除／退休／合併提示都要用 helper
+  check('V34', '拆除／退休提示使用 buildingDisplayName',
+    /function onDemolish[\s\S]{0,900}buildingDisplayName/.test(uiSrc4)
+    && /function onRetire[\s\S]{0,900}buildingDisplayName/.test(uiSrc4));
+
+  // 7. 純顯示名稱另外存一份（data-name），aria-label 與文案分離
+  check('V34', '格子另存純顯示名稱（data-name）', /dataset\.name\s*=/.test(uiSrc4));
+  check('V34', 'CSS 有 .cell__lv 等級角標（不受影響）', /\.cell__lv/.test(cssAll3));
+}
+
+/* =========================================================================
+   V35 — 朋友名單完整編輯（新增／編輯／刪除）
+   ========================================================================= */
+section('V35 — 朋友名單 CRUD');
+{
+  const friendsSrc = read('js/friends.js');
+  const storageSrc3 = read('js/storage.js');
+  const uiSrc5 = read('js/ui.js');
+
+  check('V35', 'storage.js 有 deleteFriend', /export async function deleteFriend/.test(storageSrc3));
+
+  const delFn = storageSrc3.match(/export async function deleteFriend[\s\S]*?\n}/);
+  check('V35', 'deleteFriend 只動 friends store（不刪 logs）',
+    Boolean(delFn) && /STORES\.FRIENDS/.test(delFn[0]) && !/STORES\.LOGS/.test(delFn[0]));
+
+  check('V35', 'friends.js 有新增／修改／刪除三個 API',
+    /export async function addFriend/.test(friendsSrc)
+    && /export async function updateFriend/.test(friendsSrc)
+    && /export async function removeFriend/.test(friendsSrc));
+
+  check('V35', '刪除的朋友會記錄清單（重新啟動不會被種回來）',
+    /friendsDeleted/.test(friendsSrc) && /getDeletedFriendIds/.test(friendsSrc));
+
+  check('V35', '使用者改過的朋友不會被版本更新覆蓋',
+    /custom/.test(friendsSrc));
+
+  check('V35', 'config 有頭像符號與色系可選',
+    /export const FRIEND_AVATARS/.test(configSrc) && /export const FRIEND_COLORS/.test(configSrc));
+
+  check('V35', 'index.html 有朋友名單與朋友編輯兩個 Modal',
+    html.includes('id="friends-modal"') && html.includes('id="friend-edit-modal"'));
+
+  check('V35', 'ui.js 有編輯視窗與刪除二次確認',
+    /openFriendEditor/.test(uiSrc5) && /confirmDeleteFriend/.test(uiSrc5));
+
+  check('V35', '關心朋友頁有朋友名單入口',
+    /朋友名單（新增／修改／刪除）/.test(uiSrc5));
+
+  check('V35', '名單可為空（0 人）時安全隱藏 NPC',
+    /el\.friends\.hidden = true/.test(uiSrc5));
+
+  check('V35', 'DATA_SCHEMA.md 記載 friends 的 color / custom 欄位',
+    schema.includes('`color`') && schema.includes('`custom`'));
+}
+
+/* =========================================================================
+   V36 — 手機主畫面版面鎖定（不可拉動，但彈窗仍可捲動）
+   ========================================================================= */
+section('V36 — 主畫面版面鎖定');
+{
+  const baseCss = read('css/base.css');
+  const layoutCss = read('css/layout.css');
+  const compCss = read('css/components.css');
+  const uiSrc6 = read('js/ui.js');
+
+  check('V36', 'html / body 鎖 100dvh（含 100vh fallback）',
+    /html,\s*body\s*\{[^}]*height:\s*100vh[^}]*height:\s*100dvh/.test(baseCss));
+  check('V36', 'html / body overflow: hidden',
+    /html,\s*body\s*\{[^}]*overflow:\s*hidden/.test(baseCss));
+  check('V36', 'html / body overscroll-behavior: none',
+    /html,\s*body\s*\{[^}]*overscroll-behavior:\s*none/.test(baseCss));
+  check('V36', 'html / body touch-action: manipulation（防雙擊縮放）',
+    /html,\s*body\s*\{[^}]*touch-action:\s*manipulation/.test(baseCss));
+  check('V36', '#app 鎖 100dvh + overflow hidden + overscroll none + touch-action',
+    /#app\s*\{[^}]*height:\s*100dvh/.test(layoutCss)
+    && /#app\s*\{[^}]*overflow:\s*hidden/.test(layoutCss)
+    && /#app\s*\{[^}]*overscroll-behavior:\s*none/.test(layoutCss)
+    && /#app\s*\{[^}]*touch-action:\s*manipulation/.test(layoutCss));
+  check('V36', 'index.html 有 #app 容器', html.includes('id="app"'));
+  check('V36', '.modal__body 可捲動 + overscroll contain',
+    /\.modal__body\s*\{[^}]*overflow-y:\s*auto/.test(compCss)
+    && /\.modal__body\s*\{[^}]*overscroll-behavior:\s*contain/.test(compCss)
+    && /\.modal__body\s*\{[^}]*-webkit-overflow-scrolling:\s*touch/.test(compCss));
+  check('V36', '棋盤依剩餘高度等比縮放（fitBoard + --board-size）',
+    /fitBoard/.test(uiSrc6) && /--board-size/.test(layoutCss + read('css/city.css')));
+  check('V36', '棋盤維持 ≥48px 觸控下限', /MIN_BOARD_SIZE/.test(uiSrc6));
+}
+
+/* =========================================================================
    額外：模組與 DOM 契約
    ========================================================================= */
 section('X — 模組與 DOM 契約');

@@ -510,6 +510,8 @@ getReminderTimes(preset) → string[]
 | `id` | string | ✔ | NPC 唯一 id |
 | `name` | string | ✔ | 顯示名稱（「隔壁王阿姨」） |
 | `avatar` | string | ✔ | 頭像 Emoji（美術未到位前用 Emoji；有圖則換 `assets/friends/{id}.png`） |
+| `color` | string | | 頭像底色（`js/config.js` 的 `FRIEND_COLORS`；使用者可自行挑選） |
+| `custom` | number | | `0` = 系統預設、`1` = 使用者自行新增或修改。★ `1` 的朋友**不會**被 `seedFriends()` 覆蓋名稱／頭像／顏色 |
 | `unlockAtSocialCount` | number | ✔ | ★ 需要累積幾筆茶館紀錄才解鎖（`0` = 一開始就有） |
 | `unlocked` | number | ✔ | 目前是否已解鎖：`0` = 未解鎖、`1` = 已解鎖。★ **用數字不用 boolean**：IndexedDB 的 key 不能是 boolean（會丟 DataError） |
 | `unlockedAt` | number \| null | | 解鎖時間（ms epoch） |

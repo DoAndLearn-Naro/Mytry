@@ -488,6 +488,9 @@
 | V31 | **延後提醒狀態** | `meta` 有 `medicineSnooze` 鍵（`snoozeUntil` epoch ms + 提示字） |
 | V32 | **根路徑零斜線（ICS）** | `.ics` 下載用 `Blob` + `URL.createObjectURL`，不用根路徑 |
 | V33 | **DOM 對照表完整性** | `ui.js` 取用的每個 `el.*` 都有定義；`el` 綁定的每個 id 都存在於 `index.html`；每個 Modal 都被 ui.js 引用 |
+| V34 | **彈窗文案零外洩** | 彈窗文案不得取用 `aria-label`；「點一下查看」在程式碼中只出現一次（aria-label）；純顯示名稱由 `buildingDisplayName()` 產生（含 `（Lv.N）`） |
+| V35 | **朋友名單 CRUD** | `friends` store 可新增／修改／刪除；`deleteFriend` 只動 `friends`（不刪 `logs`）；刪除清單記在 `meta['friendsDeleted']`（不會被重新種回）；使用者改過的朋友不被版本更新覆蓋 |
+| V36 | **主畫面版面鎖定** | `html, body, #app` 用 `100dvh`（含 `100vh` fallback）+ `overflow: hidden` + `overscroll-behavior: none` + `touch-action: manipulation`；`.modal__body` 保留 `overflow-y: auto` + `overscroll-behavior: contain`；棋盤依剩餘高度等比縮放且每格 ≥ 48px |
 
 ### 6.2 人工／瀏覽器驗收（每個 Phase 結束前跑一次）
 
@@ -538,6 +541,9 @@
 | A43 | `.ics` 提醒 | 可下載 RFC 5545 `.ics`（含 `VALARM`、`RRULE`），交由原生行事曆接管 |
 | A44 | 未滿 4 小時提示 | 吃藥 Step 2 頂端顯示「上次服藥 [HH:MM]，還差 [X] 分鐘（建議 [HH:MM] 再吃）」＋「延後 30 分鐘再提醒」 |
 | A45 | 延後雙軌 | 點延後 → 產生 `medicine-snooze.ics` ＋ 寫入 `meta['medicineSnooze']`；卡片顯示補提醒時間；前台到時自動彈窗並播音效 |
+| A46 | **彈窗文案零外洩** | 拆除／退休彈窗顯示「確定要拆除【紅磚豬公與酒甕（Lv.1）】嗎？」，**不得**出現「點一下查看」等 aria-label 內容 |
+| A47 | **朋友名單 CRUD** | 選單 → 朋友名單可新增（姓名＋頭像符號／色系）、修改、刪除（附二次確認）；刪到 0 人時棋盤安全隱藏 NPC、關心朋友頁引導新增；刪除朋友**不影響**既有 `logs` 紀錄，重新載入後也不會被種回來 |
+| A48 | **主畫面零捲動** | 375×667 與 390×844 下 `document.documentElement.scrollHeight === innerHeight`；棋盤依剩餘高度等比縮放且每格 ≥ 48×48px；彈窗長清單可滑動且不帶動底層城市 |
 
 ### 6.3 跨 Phase 的常駐驗收
 

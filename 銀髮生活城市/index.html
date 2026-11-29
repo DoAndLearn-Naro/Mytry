@@ -30,7 +30,7 @@
   </div>
 </div>
 
-<div class="app">
+<div class="app" id="app">
 
   <!-- ============ 頂列（單排・極簡） ============ -->
   <header class="topbar" role="banner">
@@ -52,8 +52,10 @@
 
       <div class="city__boardwrap">
         <div class="board" id="board" role="grid" aria-label="5×5 城市棋盤"></div>
-        <div class="city__banner" id="city-banner" hidden></div>
       </div>
+
+      <!-- 放置／搬家提示橫幅（位於棋盤下方，不遮住格子） -->
+      <div class="city__banner" id="city-banner" hidden></div>
 
       <!-- 朋友 NPC（漫步 + 點擊關心；搬家／放置時隱藏） -->
       <div class="friends" id="friends" aria-label="朋友"></div>
@@ -365,6 +367,70 @@
 
     <footer class="modal__foot">
       <button class="btn btn--primary btn--block" id="med-setup-save" type="button">
+        💾 儲存
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 朋友名單 Modal（新增／編輯／刪除朋友） ============ -->
+<div class="modal" id="friends-modal" role="dialog" aria-modal="true"
+     aria-labelledby="friends-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="friends-title">👥 朋友名單</h2>
+      <button class="modal__close" type="button" data-close="friends-modal"
+              aria-label="關閉朋友名單">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <div class="menu__list" id="friends-list"></div>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="friends-add" type="button">
+        ➕ 新增朋友
+      </button>
+    </footer>
+  </div>
+</div>
+
+<!-- ============ 朋友編輯 Modal（新增／修改） ============ -->
+<div class="modal" id="friend-edit-modal" role="dialog" aria-modal="true"
+     aria-labelledby="friend-edit-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="friend-edit-title">➕ 新增朋友</h2>
+      <button class="modal__close" type="button" data-close="friend-edit-modal"
+              aria-label="關閉朋友編輯視窗">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <div class="field">
+        <label class="field__label" for="friend-name">朋友的名字</label>
+        <input class="field__input" id="friend-name" type="text"
+               autocomplete="off" enterkeyhint="done" placeholder="例如：隔壁王阿姨" />
+      </div>
+
+      <div class="field">
+        <span class="field__label">選一個頭像</span>
+        <div class="picker" id="friend-avatars" role="group" aria-label="選擇頭像"></div>
+      </div>
+
+      <div class="field">
+        <span class="field__label">選一個顏色</span>
+        <div class="picker" id="friend-colors" role="group" aria-label="選擇顏色"></div>
+      </div>
+
+      <p class="field__note" id="friend-edit-note">名字可以自己改，選好之後按「儲存」。</p>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="friend-save" type="button">
         💾 儲存
       </button>
     </footer>

@@ -269,10 +269,14 @@
 }
 .modal__close:active { transform: scale(0.94); }
 
+/* ★ 彈窗內容區：長清單可滑動，但**不會帶動底層城市**
+   （底層 html/body 已被鎖成 overflow:hidden，這裡用 contain 再保險一次） */
 .modal__body {
   padding: 16px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 .modal__foot {
   padding: 14px 16px;

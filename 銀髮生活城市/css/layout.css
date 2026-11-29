@@ -5,14 +5,18 @@
    Phase 2.5：頂列瘦身回單排，主內容只留城市，底部固定三鍵拇指列。
    ========================================================================== */
 
-.app {
+/* ★ App Shell：剛好一屏，內容不可把頁面撐高（撐高 = 手機可拉動） */
+#app {
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
+  height: 100vh;
+  height: 100dvh;
   max-width: 680px;
   margin: 0 auto;
   background: var(--c-bg);
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: manipulation;   /* 防雙擊縮放 */
 }
 
 /* ---------- 開機畫面 ---------- */
@@ -96,9 +100,13 @@
 
 /* ---------- 主內容 ---------- */
 .main {
-  flex: 1;
-  /* ★ 底部三鍵列的高度 + iOS 安全區 */
-  padding: 12px 14px calc(112px + env(safe-area-inset-bottom, 0px));
+  flex: 1 1 auto;
+  min-height: 0;              /* ★ 允許在 flex 容器內被壓縮（不被內容撐高） */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;           /* ★ 底層城市不可捲動 */
+  /* ★ 底部三鍵列的完整高度（JS 量測，已含 iOS 安全區） */
+  padding: 12px 14px var(--thumbbar-h, 90px);
 }
 
 /* ---------- 說明文字 ---------- */

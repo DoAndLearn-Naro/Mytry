@@ -8,7 +8,7 @@
  *   · 舊版本快取在 activate 階段清除
  * ========================================================================= */
 
-const CACHE_VERSION = 'home-v1';
+const CACHE_VERSION = 'home-v2';
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -21,6 +21,19 @@ const CORE_ASSETS = [
   './icons/icon-512.png',
   './icons/icon-maskable-512.png',
 ];
+
+/**
+ * ★ 兄弟專案子路徑：**一律不攔截**。
+ * 銀髮生活城市（/silver-city/）有自己的 Service Worker 與 App Shell，
+ * 若被本 SW 的導覽 fallback 攔截，會把它的頁面存成 home 的 index.html，
+ * 造成「點進去卻停留在首頁」。同理，也不碰 life-garden / warm-home。
+ */
+const SIBLING_PATHS = ['/silver-city/', '/life-garden/', '/warm-home/'];
+
+/** 判斷某個 pathname 是否屬於兄弟專案（要放行） */
+function isSiblingPath(pathname) {
+  return SIBLING_PATHS.some((p) => pathname.includes(p));
+}
 
 // 安裝：預先快取核心資源
 self.addEventListener('install', (event) => {
@@ -55,13 +68,23 @@ self.addEventListener('fetch', (event) => {
   // 跨域資源（例如之後加上的 CDN 圖片）不攔截
   if (url.origin !== self.location.origin) return;
 
+  // ★ 兄弟專案（silver-city / life-garden / warm-home）一律放行
+  if (isSiblingPath(url.pathname)) return;
+
   // 導覽請求：network-first
   if (request.mode === 'navigate') {
+    // ★ 只把「本專案自己的頁面」存成 App Shell，避免污染離線 fallback
+    const isOwnPage = url.pathname.startsWith(self.registration.scope)
+      || url.pathname === '/'
+      || url.pathname.endsWith('/home/')
+      || url.pathname.endsWith('/home');
     event.respondWith(
       fetch(request)
         .then((response) => {
-          const copy = response.clone();
-          caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
+          if (isOwnPage) {
+            const copy = response.clone();
+            caches.open(CACHE_VERSION).then((cache) => cache.put('./index.html', copy));
+          }
           return response;
         })
         .catch(() => caches.match('./index.html').then((cached) => cached || caches.match('./'))),

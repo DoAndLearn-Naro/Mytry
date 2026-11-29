@@ -607,6 +607,19 @@ export async function putFriend(friend) {
   return friend;
 }
 
+/**
+ * ★ 刪除一位朋友（只刪 friends store 的那一筆）。
+ * 注意：**不動 logs**（歷史紀錄要留著），也不動 presets / progressBuffer。
+ * @param {string} id 朋友 id
+ * @returns {Promise<boolean>} 是否真的刪掉了
+ */
+export async function deleteFriend(id) {
+  const before = await runTx(STORES.FRIENDS, 'readonly', (s) => reqP(s[STORES.FRIENDS].get(id)));
+  if (!before) return false;
+  await runTx(STORES.FRIENDS, 'readwrite', (s) => reqP(s[STORES.FRIENDS].delete(id)));
+  return true;
+}
+
 /* ---------------------------------------------------------------------------
    匯出 / 匯入
    ------------------------------------------------------------------------- */
