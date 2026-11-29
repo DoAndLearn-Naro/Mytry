@@ -281,8 +281,15 @@ export async function commitRecord(params) {
 
       await p(s.progressBuffer.put(nextProgress));
 
-      // ── 6. 金幣（同一個交易裡完成，避免「發了建築但沒給錢」）──
-      const coinsGained = granted ? COIN_RULES.logAchieved : COIN_RULES.logPlain;
+      // ── 6. 金幣（★ 純任務產幣：同一交易裡完成，避免「發了建築但沒給錢」）──
+      // ★ 規則（Phase 2.5）：當日該類別**已達標**（grained）後，
+      //   後續紀錄一律 0 金幣（純任務制，不做掛機產幣）。
+      //   藥局「吃另一種藥」counted=false → 也是 0 金幣。
+      const alreadyGranted = row.granted === true;
+      const coinsGained = (counted && !alreadyGranted)
+        ? (granted ? COIN_RULES.logAchieved : COIN_RULES.logPlain)
+        : 0;
+
       const profileRow = await p(s.meta.get('profile'));
       const rawProfile = profileRow ? profileRow.value : {};
       const nextProfile = {
@@ -300,6 +307,8 @@ export async function commitRecord(params) {
         granted,
         building,
         coinsGained,
+        // ★ 當日該類別金幣已領滿（超額紀錄）→ UI 要溫和提示
+        coinFull: alreadyGranted || !counted,
       };
     },
   );

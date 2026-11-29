@@ -8,7 +8,7 @@
  * 本模組不直接寫資料庫，一律透過 storage.js 的 API。
  * ========================================================================= */
 
-import { getCategory, MEDICATION_LIMITS } from './config.js';
+import { getCategory, MEDICATION_LIMITS, deriveReminderTimes } from './config.js';
 import { localDateKey, addDays, dayIndex } from './date.js';
 import {
   getPresetsByType, findPreset, putPreset, getAllPresets,
@@ -183,7 +183,7 @@ export async function markExpiredCourses(todayKey = localDateKey()) {
  * @param {string} [params.startDate] 'YYYY-MM-DD'，預設今天
  * @returns {Promise<object>} preset
  */
-export async function saveRegimen({ itemName, dailyCount, courseDays, startDate }) {
+export async function saveRegimen({ itemName, dailyCount, courseDays, startDate, reminderTimes }) {
   const { min: dMin, max: dMax } = MEDICATION_LIMITS.dailyCount;
   const { min: cMin, max: cMax } = MEDICATION_LIMITS.courseDays;
 
@@ -198,6 +198,13 @@ export async function saveRegimen({ itemName, dailyCount, courseDays, startDate 
   const existing = await findPreset('medicine', normalizedName);
   const now = Date.now();
 
+  // ★ 服藥時間：優先用傳入的；沒有就用「既有的」；再沒有就依 dailyCount 推導
+  const times = Array.isArray(reminderTimes) && reminderTimes.length
+    ? [...reminderTimes]
+    : (Array.isArray(existing?.reminderTimes) && existing.reminderTimes.length
+      ? [...existing.reminderTimes]
+      : deriveReminderTimes(daily));
+
   const next = {
     ...(existing || {}),
     type: 'medicine',
@@ -209,6 +216,7 @@ export async function saveRegimen({ itemName, dailyCount, courseDays, startDate 
     dailyCount: daily,
     courseDays: course,
     startDate: start,
+    reminderTimes: times,
     // 設定新方案 → 重新啟動療程
     courseEndedAt: null,
   };

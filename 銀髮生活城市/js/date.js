@@ -83,6 +83,15 @@ export function formatHeaderDate(dateKey) {
   return `${m} 月 ${d} 日 ${formatWeekday(dateKey)}`;
 }
 
+/**
+ * ★ 頂列單排用的極簡日期：'11/27 週五'（最短、不折行）
+ */
+export function formatCompactDate(dateKey) {
+  const [, m, d] = dateKey.split('-').map(Number);
+  const wd = formatWeekday(dateKey).replace('星期', '週');
+  return `${m}/${d} ${wd}`;
+}
+
 /** 人性化的分鐘數：「4 小時」「30 分鐘」 */
 export function humanizeMinutes(minutes) {
   const m = Math.max(0, Math.round(minutes));

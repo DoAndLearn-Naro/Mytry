@@ -605,8 +605,216 @@ section('V21 — 每日建築上限');
     /counted && !row\.granted/.test(bufferSrc) && /!row\.granted/.test(bufferSrc));
   check('V21', '達標後才發放建築（同一交易）',
     /granted = true/.test(bufferSrc) && /warehouse\.add/.test(bufferSrc));
-  check('V21', 'DATA_SCHEMA 有 granted 欄位', schema.includes('granted'));
+  check('V21', 'DATA_SCHEMA 有 granted 欄位', schema.includes('`granted`'));
   check('V21', 'AGENTS 有 A25 每日建築上限驗收', /\|\s*A25\s\|/.test(agents));
+}
+
+/* =========================================================================
+   V22 — 純任務產幣（超額紀錄 0 金幣）
+   ========================================================================= */
+section('V22 — 純任務產幣');
+{
+  const bufferSrc = read('js/buffer.js');
+  check('V22', 'commitRecord 依 granted 判定是否發幣',
+    /alreadyGranted/.test(bufferSrc) && /counted && !alreadyGranted/.test(bufferSrc));
+  check('V22', 'granted 時發放 0 金幣',
+    /alreadyGranted[\s\S]{0,160}:\s*0/.test(bufferSrc));
+  check('V22', 'coins 與 totalCoins 同時受同一個 gain 影響',
+    /coins:[\s\S]{0,160}totalCoins:/.test(bufferSrc));
+  check('V22', '超額紀錄有 coinFull 旗標供 UI 提示',
+    /coinFull/.test(bufferSrc) && /coinFull/.test(read('js/ui.js')));
+  check('V22', 'UI 提示「今日此項金幣已領滿」', /今日此項金幣已領滿/.test(read('js/ui.js')));
+  check('V22', 'AGENTS 有 A41 超額不產幣驗收', /\|\s*A41\s\|/.test(agents));
+}
+
+/* =========================================================================
+   V23 — 記事兩步漸進式
+   ========================================================================= */
+section('V23 — 記事兩步式');
+{
+  const uiSrc = read('js/ui.js');
+  check('V23', 'index.html 有 Step 1 與 Step 2 兩個區塊',
+    html.includes('id="note-step1"') && html.includes('id="note-step2"'));
+  check('V23', 'index.html 有語音預留槽位容器', html.includes('id="note-voice-slot"'));
+  check('V23', 'ui.js 有 Step 1 / Step 2 渲染函式',
+    /function renderNoteStep1/.test(uiSrc) && /function renderNoteStep2/.test(uiSrc));
+  check('V23', 'Step 2 有各類別的差異化欄位',
+    ['renderMedicineStep', 'renderVaultStep', 'renderSocialStep', 'renderQuickStep']
+      .every((fn) => uiSrc.includes(fn)));
+  check('V23', '零斷點蓋房兩顆按鈕',
+    html.includes('id="note-btn-build"') && html.includes('id="note-btn-warehouse"')
+    && /馬上蓋在城市裡/.test(html));
+  check('V23', '藥局 Step 2 有 4 小時安全提示卡', /renderMedicineSafetyCard/.test(uiSrc));
+  check('V23', '記帳 Step 2 有金額快捷按鈕', /VAULT_QUICK_AMOUNTS/.test(uiSrc));
+  check('V23', '聊天 Step 2 有朋友與互動方式', /SOCIAL_METHODS/.test(uiSrc) && /renderSocialStep/.test(uiSrc));
+}
+
+/* =========================================================================
+   V24 / V25 — 底部三鍵列 + 首頁極簡
+   ========================================================================= */
+section('V24 / V25 — 首頁極簡與底部三鍵列');
+{
+  const cssAll2 = cssFiles.map(read).join('\n');
+  check('V24', 'index.html 有底部三鍵列', html.includes('id="thumbbar"'));
+  check('V24', '三鍵齊全（合併/蓋房子、記事、選單）',
+    html.includes('id="btn-left"') && html.includes('id="btn-note"') && html.includes('id="btn-menu"'));
+  check('V24', '底部列固定在底部', /\.thumbbar\s*\{[^}]*position:\s*fixed/.test(cssAll2));
+  check('V24', '底部列適配 iOS safe-area-inset-bottom',
+    /env\(safe-area-inset-bottom/.test(cssAll2));
+  check('V24', '主內容留出底部列高度',
+    /padding-bottom:\s*calc\([^)]*safe-area-inset-bottom/.test(cssAll2));
+
+  // ★ 首頁極簡：主內容區不能有攤開的分類大按鈕
+  const mainArea = html.slice(html.indexOf('<main'), html.indexOf('</main>'));
+  check('V25', '首頁主內容沒有分類大按鈕（category-list 已移除）',
+    !mainArea.includes('category-list') && !mainArea.includes('cat__btn'));
+  check('V25', '首頁主內容就是城市', mainArea.includes('id="board"'));
+  check('V25', '首頁沒有攤開的分類按鈕容器', !html.includes('id="category-list"'));
+}
+
+/* =========================================================================
+   V26 — 搬家／互換
+   ========================================================================= */
+section('V26 — 建築搬家（零拖曳・支援互換）');
+{
+  const storageSrc2 = read('js/storage.js');
+  const uiSrc2 = read('js/ui.js');
+  check('V26', 'storage.js 有 moveOrSwapBuilding(fromPos, toPos)',
+    /export async function moveOrSwapBuilding\(fromPos, toPos\)/.test(storageSrc2));
+  check('V26', 'move 與 swap 兩種情況都在同一個交易內',
+    /mode: 'move'/.test(storageSrc2) && /mode: 'swap'/.test(storageSrc2)
+    && /runTx\(STORES\.GRID, 'readwrite'/.test(storageSrc2));
+  check('V26', 'UI 有「📍 搬家」按鈕', html.includes('id="btn-move"') && /搬家/.test(html));
+  check('V26', 'ui.js 有搬家模式與 swap 處理',
+    /function onMoveStart/.test(uiSrc2) && /doMoveOrSwap/.test(uiSrc2));
+  check('V26', '搬家模式有「取消搬家」提示', /取消搬家/.test(uiSrc2));
+  check('V26', '沒有任何拖曳 API（搬家是點選式）',
+    !/\bdragstart\b|\bdragleave\b/.test(
+      [html, swSrc, ...srcFiles.map(read), ...cssFiles.map(read)].join('\n')));
+}
+
+/* =========================================================================
+   V27 / V28 — 等級角標 + 提醒框只在瀏覽模式
+   ========================================================================= */
+section('V27 / V28 — 等級角標與提醒框');
+{
+  const uiSrc2 = read('js/ui.js');
+  const cssAll2 = cssFiles.map(read).join('\n');
+  check('V27', 'ui.js 會建立等級角標', /cell__lv/.test(uiSrc2));
+  check('V27', 'CSS 有高對比等級角標', /\.cell__lv\s*\{[^}]*color:\s*#fff/.test(cssAll2));
+  check('V27', 'AGENTS 有等級角標規定', /等級角標/.test(agents));
+  check('V27', 'ui.js 有建築頭頂進度提醒框', /cell__remind/.test(uiSrc2));
+  check('V27', '提醒框取「最高等級、同級取 row 最小」的建築',
+    /b\.level - a\.level/.test(uiSrc2) && /a\.row - b\.row/.test(uiSrc2));
+
+  check('V28', '提醒框在搬家／放置模式下不顯示',
+    /if \(movingCell \|\| placingItem\) return;/.test(uiSrc2));
+  check('V28', '搬家／放置模式會隱藏朋友 NPC',
+    /el\.friends\.classList\.add\('is-hidden'\)/.test(uiSrc2)
+    && /el\.friends\.classList\.remove\('is-hidden'\)/.test(uiSrc2));
+  check('V28', 'CSS 有 .friends.is-hidden', /\.friends\.is-hidden/.test(cssAll2));
+  check('V28', 'ui.js 有 NPC 隨機提醒氣泡', /friend__bubble/.test(uiSrc2));
+  check('V28', '氣泡 pointer-events: none（不干擾點擊）',
+    /\.friend__bubble\s*\{[^}]*pointer-events:\s*none/.test(cssAll2));
+}
+
+/* =========================================================================
+   V29 — .ics 生成（RFC 5545）
+   ========================================================================= */
+section('V29 — 行事曆 .ics 提醒');
+{
+  const icsSrc = read('js/ics.js');
+  check('V29', 'js/ics.js 存在', icsSrc.length > 0);
+  check('V29', '產生 BEGIN:VCALENDAR / VERSION:2.0',
+    icsSrc.includes('BEGIN:VCALENDAR') && icsSrc.includes('VERSION:2.0'));
+  check('V29', '含 VALARM 準點鬧鐘', icsSrc.includes('BEGIN:VALARM') && icsSrc.includes('TRIGGER:-PT0M'));
+  check('V29', '含 RRULE（短期 COUNT / 長期 FREQ=DAILY）',
+    icsSrc.includes('FREQ=DAILY;COUNT=') && icsSrc.includes('FREQ=DAILY'));
+  check('V29', '含 DTSTART / DTEND / UID / DTSTAMP',
+    icsSrc.includes('DTSTART') && icsSrc.includes('DTEND') && icsSrc.includes('UID:') && icsSrc.includes('DTSTAMP:'));
+  check('V29', '延後提醒是單次（不帶 RRULE）',
+    /buildSnoozeIcs/.test(icsSrc) && /rrule: null/.test(icsSrc));
+  check('V29', '下載用 Blob + createObjectURL（不用根路徑）',
+    icsSrc.includes('createObjectURL') && icsSrc.includes('new Blob'));
+  // ★ 禁止用 setTimeout + Notification 當鬧鐘
+  const alarm = srcFiles.filter((f) => {
+    const s = read(f);
+    return /Notification\s*\(/.test(s) || /requestPermission/.test(s);
+  });
+  check('V29', '沒有把 Notification 當鬧鐘使用', alarm.length === 0, alarm.join(', '));
+  check('V29', 'AGENTS 明令禁止 setTimeout 鬧鐘',
+    agents.includes('setTimeout') && agents.includes('Notification'));
+  check('V29', 'UI 有「⏰ 加入手機行事曆提醒」按鈕',
+    html.includes('id="med-setup-ics"') && /行事曆/.test(html));
+}
+
+/* =========================================================================
+   V30 / V31 — reminderTimes + 延後提醒狀態
+   ========================================================================= */
+section('V30 / V31 — 服藥時間與延後狀態');
+{
+  const configSrc2 = read('js/config.js');
+  const uiSrc2 = read('js/ui.js');
+  check('V30', 'config 有服藥時間預設表', configSrc2.includes('MEDICATION_REMINDER_PRESETS'));
+  check('V30', '預設每段間隔 ≥ 4 小時',
+    /1:\s*\['08:30'\]/.test(configSrc2) && /2:\s*\['08:30',\s*'18:30'\]/.test(configSrc2)
+    && /3:\s*\['08:30',\s*'12:30',\s*'18:30'\]/.test(configSrc2)
+    && /4:\s*\['08:00',\s*'12:00',\s*'17:30',\s*'21:30'\]/.test(configSrc2));
+  check('V30', '有向下相容的 getReminderTimes',
+    /export function getReminderTimes/.test(configSrc2)
+    && /reminderTimes\?\.length/.test(configSrc2));
+  check('V30', '切換次數保留已手動調整的前幾格',
+    /export function syncReminderTimes/.test(configSrc2) && /prev\[i\] \|\| target\[i\]/.test(configSrc2));
+  check('V30', 'presets 有 reminderTimes 欄位',
+    schema.includes('`reminderTimes`') && read('js/presets.js').includes('reminderTimes'));
+  check('V30', 'UI 用原生 <input type="time">',
+    /type = 'time'/.test(uiSrc2) || /type="time"/.test(uiSrc2));
+  check('V30', '安全間隔常數 = 240 分鐘',
+    /MEDICINE_SAFE_INTERVAL_MINUTES = 240/.test(configSrc2));
+
+  check('V31', 'meta 有 medicineSnooze 鍵',
+    schema.includes("'medicineSnooze'") && /medicineSnooze/.test(read('js/storage.js')));
+  check('V31', 'snoozeUntil 是 epoch ms',
+    /snoozeUntil/.test(read('js/storage.js')) && /snoozeUntil/.test(uiSrc2));
+  check('V31', '延後 30 分鐘常數存在', /SNOOZE_MINUTES = 30/.test(configSrc2));
+  check('V31', '未新增 Object Store（DB_VERSION 仍為 1）',
+    /schemaVersion:\s*1/.test(configSrc2)
+    && /schemaVersion:\s*APP\.schemaVersion/.test(read('js/storage.js')));
+  const storeNames = [...storageSrc.matchAll(/STORES\.([A-Z_]+)/g)].map((m) => m[1]);
+  check('V31', 'Object Store 數量仍為 8',
+    new Set(storeNames).size === 8, `${new Set(storeNames).size} 個`);
+}
+
+
+/* =========================================================================
+   V33 — ui.js 的 el 物件完整性（每個 el.xxx 都必須有定義）
+   ========================================================================= */
+section('V33 — DOM 元素對照表完整性');
+{
+  const uiSrc3 = read('js/ui.js');
+  // 抓 el 物件定義的 key
+  const elStart = uiSrc3.indexOf('const el = {');
+  const elEnd = uiSrc3.indexOf('\n};', elStart);
+  const elBlock = uiSrc3.slice(elStart, elEnd);
+  const defined = new Set([...elBlock.matchAll(/^\s{2}(\w+):/gm)].map((m) => m[1]));
+
+  // 抓所有 el.xxx 取用
+  const used = new Set([...uiSrc3.matchAll(/\bel\.(\w+)/g)].map((m) => m[1]));
+  const missing = [...used].filter((k) => !defined.has(k));
+  check('V33', 'ui.js 取用的 el.* 都有在 el 物件中定義', missing.length === 0, missing.join(', '));
+
+  // 反向：el 物件定義的每個 id 都要存在於 index.html
+  const idMisses = [];
+  for (const m of elBlock.matchAll(/\$\('([a-z0-9-]+)'\)/g)) {
+    if (!html.includes('id="' + m[1] + '"')) idMisses.push(m[1]);
+  }
+  check('V33', 'el 物件綁定的 id 都存在於 index.html', idMisses.length === 0, idMisses.join(', '));
+
+  // 反向：index.html 的每個 modal 都要有對應的引用
+  const modalIds = [...html.matchAll(/class="modal" id="([a-z0-9-]+)"/g)].map((m) => m[1]);
+  const noClose = modalIds.filter((id) => !uiSrc3.includes("$('" + id + "')"));
+  check('V33', 'index.html 的每個 Modal 都在 ui.js 中被引用', noClose.length === 0, noClose.join(', '));
+  check('V33', '至少 8 個 Modal', modalIds.length >= 8, modalIds.length + ' 個');
 }
 
 /* =========================================================================

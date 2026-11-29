@@ -372,6 +372,71 @@ export const MEDICATION_LIMITS = {
   courseDays: { min: 1, max: 14 },
 };
 
+/**
+ * ★ 藥局的安全間隔（分鐘）。同一服藥時段內不可重複計算進度。
+ * 需求明訂 240 分鐘（4 小時）。
+ */
+export const MEDICINE_SAFE_INTERVAL_MINUTES = 240;
+
+/**
+ * ★ 預設服藥時間（Phase 2.5）。
+ * 依 `dailyCount` 自動帶入，**每段間隔皆 ≥ 4 小時**（醫療安全）。
+ */
+export const MEDICATION_REMINDER_PRESETS = {
+  1: ['08:30'],
+  2: ['08:30', '18:30'],
+  3: ['08:30', '12:30', '18:30'],
+  4: ['08:00', '12:00', '17:30', '21:30'],
+};
+
+/**
+ * 依每日次數推導預設服藥時間。
+ * @param {number} dailyCount 1–4
+ * @returns {string[]} 'HH:MM' 陣列
+ */
+export function deriveReminderTimes(dailyCount) {
+  const n = Math.min(4, Math.max(1, Number(dailyCount) || 1));
+  return [...(MEDICATION_REMINDER_PRESETS[n] || MEDICATION_REMINDER_PRESETS[1])];
+}
+
+/**
+ * 取得某筆藥品方案的服藥時間（**向下相容**：沒有就依 dailyCount 推導）。
+ * @param {object} preset
+ * @returns {string[]}
+ */
+export function getReminderTimes(preset) {
+  if (Array.isArray(preset?.reminderTimes) && preset.reminderTimes?.length) {
+    return [...preset.reminderTimes];
+  }
+  return deriveReminderTimes(preset?.dailyCount ?? 1);
+}
+
+/**
+ * 切換每日次數時同步增減時段數量，**保留已手動調整的前幾格**。
+ * @param {string[]} current 目前時段
+ * @param {number} nextCount 新的每日次數
+ * @returns {string[]}
+ */
+export function syncReminderTimes(current, nextCount) {
+  const prev = Array.isArray(current) ? current : [];
+  const target = deriveReminderTimes(nextCount);
+  const out = [];
+  for (let i = 0; i < target.length; i++) {
+    // 已有且使用者手動調整過 → 保留；否則用預設
+    out.push(prev[i] || target[i]);
+  }
+  return out;
+}
+
+/** 延後提醒的分鐘數 */
+export const SNOOZE_MINUTES = 30;
+
+/** 記帳快捷金額 */
+export const VAULT_QUICK_AMOUNTS = [50, 100, 200, 500];
+
+/** 關心朋友的互動方式快捷 */
+export const SOCIAL_METHODS = ['打電話', '傳訊息', '見面'];
+
 /* ---------------------------------------------------------------------------
    語音關鍵字對應（Phase 3；順序敏感 → 藥局優先）
    ------------------------------------------------------------------------- */

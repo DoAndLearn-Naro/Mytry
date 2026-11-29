@@ -271,7 +271,27 @@ getLogsByType(type, limit) → log[]
 - 空地 = **該 (row,col) 沒有資料列**（不放「空」字串的列，保持表小）。
 - 查詢空地：`getAll()` 後過濾掉已有的 (row,col) 集合。
 
-### 4.5 合併規則（對應 `PLAN.md` §6.5）
+### 4.5 ★ 搬家與互換（`moveOrSwapBuilding`）
+
+> **Phase 2.5。** 零拖曳、點選式搬家；支援**互換（Swap）**。
+
+```js
+// js/storage.js —— 單一原子交易
+moveOrSwapBuilding(fromPos, toPos) → { ok: boolean, mode: 'move' | 'swap' }
+// fromPos / toPos = { row, col }
+```
+
+| 情形 | 行為 |
+|---|---|
+| `toPos` 是空地 | **move**：刪除 `fromPos`、寫入 `toPos`（`type` / `level` 不變） |
+| `toPos` 有建築 | **swap**：兩棟的 `row` / `col` 互換，各自寫回 |
+| `fromPos` 與 `toPos` 相同 | 不動作（`ok: false`） |
+
+- **不做收回倉庫**（搬家只在棋盤內發生）。
+- 全程在**同一個交易**內完成，避免搬一半的狀態。
+- 表格內仍只存 `{ type, level }` 等結構欄位（見 §4.2 的解耦規定）。
+
+### 4.6 合併規則（對應 `PLAN.md` §6.5）
 
 1. 候選：同一 `type`、同一 `level`、`level < 4`、數量 ≥ 2。
 2. 取 `placedAt` **最早的兩棟** → A（早）、B（晚）。
@@ -279,7 +299,7 @@ getLogsByType(type, limit) → log[]
 4. 金幣：`mergeReward[level]`（Lv.1→2:20、Lv.2→3:60、Lv.3→4:150）。
 5. 鏈式：合併後重新掃描，直到沒有可合併為止（上限 32 輪防呆）。
 
-### 4.6 拆除與退休
+### 4.7 拆除與退休
 
 | 操作 | 適用等級 | 效果 | 金幣 |
 |---|---|---|---|
@@ -290,7 +310,7 @@ getLogsByType(type, limit) → log[]
 > 依「退休 = Lv.4 永久收藏」的定義，本規格將退休限定於 Lv.4；Lv.1–3 只提供拆除。
 > 若要放寬，改 `js/config.js` 的 `retireableLevels: [4]` 即可，邏輯不用動。
 
-### 4.7 範例資料
+### 4.8 範例資料
 
 ```jsonc
 { "row": 0, "col": 0, "type": "water", "level": 1, "placedAt": 1732560000000, "mergedCount": 0, "sourceLogId": 12 }
@@ -325,6 +345,7 @@ getLogsByType(type, limit) → log[]
 | `courseDays` | number \| null | | ★ **療程天數 1–14**（短期藥）；**長期慢性藥／保健品為 `null`**＝無期限 |
 | `startDate` | string \| null | | ★ **療程起始日**（Local `YYYY-MM-DD`） |
 | `courseEndedAt` | number \| null | | ★ 療程結束時間（ms epoch）。由系統在**首次偵測到逾期**時自動標記（見 §5.7） |
+| `reminderTimes` | string[] | | ★ **預設服藥時間**（格式 `"HH:MM"`）。Phase 2.5 新增；**向下相容**：讀取時若為 `null`／缺少此欄位，依 `dailyCount` 自動帶入預設值（見 §5.8） |
 
 > `dailyCount` / `courseDays` / `startDate` 三欄為**需求修訂 2** 新增，
 > 擴充於既有 `presets` 表（不另建新表，保持簡潔）。
@@ -427,6 +448,48 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 
 - 沒有任何進行中藥品方案 → `target = 2`（需求修訂 2 指定的預設值）。
 - 使用者仍可手動微調 → 寫入 `targetMode = 'manual'`，之後 `auto` 不再覆蓋。
+
+### 5.8 ★ 預設服藥時間（`reminderTimes`）
+
+> **Phase 2.5。** 服藥時間可自訂，但「每段間隔 ≥ 4 小時」是醫療安全預設。
+
+#### 5.8.1 依 `dailyCount` 自動帶入的預設值
+
+| `dailyCount` | 預設 `reminderTimes` | 間隔 |
+|---|---|---|
+| 1 | `['08:30']` | — |
+| 2 | `['08:30', '18:30']` | 10 小時 |
+| 3 | `['08:30', '12:30', '18:30']` | 4 / 6 小時 |
+| 4（含睡前） | `['08:00', '12:00', '17:30', '21:30']` | 4 / 5.5 / 4 小時 |
+
+#### 5.8.2 向下相容規則
+
+```js
+// 讀取時（缺值時自動補）
+getReminderTimes(preset) → string[]
+  = preset.reminderTimes?.length
+      ? preset.reminderTimes
+      : deriveReminderTimes(preset.dailyCount ?? 1)
+```
+
+- 舊的 preset 資料（沒有 `reminderTimes`）**不需要遷移**，讀取時即時補齊。
+- 切換 `dailyCount` 時**增減**時段數量，但**保留已手動調整的前幾格**。
+
+#### 5.8.3 4 小時安全間隔與延後提醒
+
+- 安全下次服藥時間：`nextSafeTs = lastMedTs + 240 分鐘`（`lastMedTs` = 最新一筆 `medicine` 紀錄的 `time_stamp`）。
+- 延後提醒狀態存在 `meta['medicineSnooze']`：
+
+```jsonc
+// meta['medicineSnooze']
+{
+  "snoozeUntil": 1795000000000,   // epoch ms
+  "message": "記得吃藥喔 💊",       // 提示字
+  "createdAt": 1794998200000
+}
+```
+
+- 延後時**同時**：產出單次 `.ics` 補提醒檔 ＋ 寫入 `meta['medicineSnooze']`。
 
 ---
 
@@ -547,6 +610,7 @@ target = activeDailyCounts.length ? Math.max(...activeDailyCounts) : 2
 | `'milestones'` | `{ unlockedIds: string[], notifiedIds: string[] }` | ★ **金幣里程碑**解鎖紀錄（依 `totalCoins` 判定） |
 | `'activeTheme'` | `string` | ★ 目前使用的主題 id（預設 `'kinmen'`） |
 | `'unlockedThemes'` | `string[]` | ★ 已解鎖（已購買或免費）的主題 id（預設 `['kinmen']`） |
+| `'medicineSnooze'` | `{ snoozeUntil: number, message: string, createdAt: number }` | ★ **延後 30 分鐘補提醒**狀態（Phase 2.5） |
 
 > ★ **雙軌金幣（架構修訂 1）**
 >

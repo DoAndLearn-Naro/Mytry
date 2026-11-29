@@ -32,6 +32,7 @@ const CORE_ASSETS = [
   './js/theme.js',
   './js/friends.js',
   './js/milestones.js',
+  './js/ics.js',
   './js/audio.js',
   './js/ui.js',
   './icons/icon.svg',

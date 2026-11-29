@@ -323,6 +323,75 @@ export async function getGridCell(row, col) {
   return cell || null;
 }
 
+/**
+ * ★ 搬家／互換（單一原子交易）。
+ *
+ * · 目標是空地 → **move**：把建築搬到目標格
+ * · 目標有建築 → **swap**：兩棟直接互換位置（25 格全滿時也能自由佈置）
+ * · 同一格 → 不動作
+ *
+ * 全程在同一個交易內完成 → 不會出現「搬了一半」的狀態。
+ *
+ * @param {{row:number,col:number}} fromPos
+ * @param {{row:number,col:number}} toPos
+ * @returns {Promise<{ok:boolean, mode?:'move'|'swap', reason?:string}>}
+ */
+export async function moveOrSwapBuilding(fromPos, toPos) {
+  const fr = Number(fromPos?.row);
+  const fc = Number(fromPos?.col);
+  const tr = Number(toPos?.row);
+  const tc = Number(toPos?.col);
+
+  if (![fr, fc, tr, tc].every(Number.isInteger)) return { ok: false, reason: 'invalid' };
+  if (fr === tr && fc === tc) return { ok: false, reason: 'same-cell' };
+
+  return runTx(STORES.GRID, 'readwrite', async (s) => {
+    const p = (request) => new Promise((res, rej) => {
+      request.onsuccess = () => res(request.result);
+      request.onerror = () => rej(request.error);
+    });
+
+    const from = await p(s[STORES.GRID].get([fr, fc]));
+    if (!from) return { ok: false, reason: 'no-source' };
+    const target = await p(s[STORES.GRID].get([tr, tc]));
+
+    if (!target) {
+      // ── move ──
+      await p(s[STORES.GRID].delete([fr, fc]));
+      await p(s[STORES.GRID].put({ ...from, row: tr, col: tc }));
+      return { ok: true, mode: 'move' };
+    }
+
+    // ── swap ──
+    await p(s[STORES.GRID].put({ ...from, row: tr, col: tc }));
+    await p(s[STORES.GRID].put({ ...target, row: fr, col: fc }));
+    return { ok: true, mode: 'swap' };
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 延後服藥提醒（Phase 2.5）
+   ------------------------------------------------------------------------- */
+
+/** 讀取延後提醒狀態 */
+export async function getMedicineSnooze() {
+  const v = await getMeta('medicineSnooze', null);
+  if (!v || typeof v !== 'object' || !v.snoozeUntil) return null;
+  return v;
+}
+
+/** 寫入延後提醒狀態 */
+export async function setMedicineSnooze(snooze) {
+  await setMeta('medicineSnooze', snooze);
+  return snooze;
+}
+
+/** 清除延後提醒狀態 */
+export async function clearMedicineSnooze() {
+  await setMeta('medicineSnooze', null);
+  return true;
+}
+
 export async function getSettings() {
   return getMeta('settings', { soundOn: true, voiceOn: true, showTutorial: true });
 }
