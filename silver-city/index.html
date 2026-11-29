@@ -85,8 +85,9 @@
     <div class="modal__body">
       <!-- Step 1：選類別 -->
       <section id="note-step1">
-        <!-- Phase 3 語音輸入按鈕的乾淨槽位容器（目前留空） -->
-        <div class="note__voiceslot" id="note-voice-slot" aria-hidden="true"></div>
+        <!-- Phase 3 語音快速記事槽位（js/voice.js 動態掛載） -->
+        <div class="note__voiceslot" id="note-voice-slot" role="group"
+             aria-label="語音快速記事"></div>
         <p class="note__hint">今天要記錄什麼呢？</p>
         <div class="note__cats" id="note-cats"></div>
       </section>
@@ -257,6 +258,25 @@
     <div class="modal__body">
       <p class="empty" id="warehouse-hint">選一棟建築，就可以把它放進城市裡。</p>
       <div class="warehouse__list" id="warehouse-list"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 生活紀錄時間軸 Modal ============ -->
+<div class="modal" id="history-modal" role="dialog" aria-modal="true"
+     aria-labelledby="history-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="history-title">📖 生活紀錄</h2>
+      <button class="modal__close" type="button" data-close="history-modal"
+              aria-label="關閉生活紀錄">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <div class="timeline__stats" id="history-stats"></div>
+      <div class="timeline" id="history-list"></div>
     </div>
   </div>
 </div>

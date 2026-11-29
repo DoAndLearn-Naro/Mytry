@@ -937,6 +937,131 @@ section('V36 — 主畫面版面鎖定');
 }
 
 /* =========================================================================
+   V37 — 語音快速記事（Web Speech API + 純前端確定性解析）
+   ========================================================================= */
+section('V37 — 語音快速記事');
+{
+  const voiceSrc = read('js/voice.js');
+  const uiSrc7 = read('js/ui.js');
+  const configSrc3 = read('js/config.js');
+
+  check('V37', 'js/voice.js 存在且有內容', exists('js/voice.js') && voiceSrc.length > 0);
+
+  // ── Web Speech API ──
+  check('V37', '使用 Web Speech API（SpeechRecognition + webkit 前綴）',
+    /SpeechRecognition/.test(voiceSrc) && /webkitSpeechRecognition/.test(voiceSrc));
+  check('V37', '語言固定為 zh-TW', /lang\s*=\s*'zh-TW'/.test(voiceSrc));
+  check('V37', '使用者主動點擊才啟動收音',
+    /recognition\.start\(\)/.test(voiceSrc) && /addEventListener\('click'/.test(voiceSrc));
+  check('V37', '收音中顯示狀態與「停止」鍵',
+    /VOICE_LISTENING_TEXT/.test(voiceSrc) && /停止/.test(voiceSrc));
+
+  // ── 相容性：不支援時柔和提示（★ 不隱藏、不報錯）──
+  check('V37', '不支援語音時顯示柔和提示（不隱藏按鈕）',
+    voiceSrc.includes('VOICE_UNSUPPORTED_TEXT') && /此瀏覽器不支援語音/.test(voiceSrc));
+  check('V37', '不支援時有 try/catch 保護（絕不崩潰）', /catch\s*\{/.test(voiceSrc));
+  check('V37', '語音槽位不再 aria-hidden（已是可互動區）',
+    !/id="note-voice-slot"[^>]*aria-hidden/.test(html));
+
+  // ── 純前端確定性解析（★ 嚴禁外部 API）──
+  const netCalls = [...voiceSrc.matchAll(/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon/g)];
+  check('V37', '純前端解析（沒有任何網路請求）', netCalls.length === 0, netCalls.map((m) => m[0]).join(', '));
+  check('V37', 'config 有 VOICE_RULES（Keyword + Regex 規則表）', configSrc3.includes('VOICE_RULES'));
+  const ruleTypes = Object.keys(config.VOICE_RULES || {});
+  check('V37', 'VOICE_RULES 涵蓋 6 大類',
+    ['medicine', 'water', 'vault', 'garden', 'social', 'wellness'].every((t) => ruleTypes.includes(t)),
+    ruleTypes.join(', '));
+  check('V37', '每類都有關鍵字，且 vault 有抓金額的正則',
+    Object.values(config.VOICE_RULES || {}).every((r) => Array.isArray(r.words) && r.words.length)
+    && (config.VOICE_RULES?.vault?.patterns || []).length > 0);
+  check('V37', 'VOICE_KEYWORDS 舊格式仍相容',
+    Array.isArray(config.VOICE_KEYWORDS) && config.VOICE_KEYWORDS.length === 6);
+  check('V37', '有純函式 parseVoiceText / extractAmount',
+    /export function parseVoiceText/.test(voiceSrc) && /export function extractAmount/.test(voiceSrc));
+
+  // ★ Mock 語音解析（確定性）
+  const voice = await import(pathToFileURL(join(ROOT, 'js/voice.js')).href);
+  const mockFriends = [{ name: '隔壁王阿姨' }, { name: '陳媽媽' }];
+  const mockCases = [
+    ['我剛剛吃藥了', 'medicine', '吃藥'],
+    ['我要量血壓', 'wellness', '量血壓'],
+    ['我剛剛喝了300cc的水', 'water', '喝水'],
+    ['我花了50元買菜', 'vault', '買菜'],
+    ['我剛剛買了便當', 'vault', '便當'],
+    ['我去公園散步', 'garden', '散步'],
+    ['我剛剛跟隔壁王阿姨聊天', 'social', '隔壁王阿姨'],
+    ['我洗完澡了', 'wellness', '洗澡'],
+  ];
+  const badMock = [];
+  for (const [text, type, name] of mockCases) {
+    const r = voice.parseVoiceText(text, { friends: mockFriends });
+    if (r.type !== type || r.itemName !== name) {
+      badMock.push(`${text} → ${r.type}/${r.itemName}（預期 ${type}/${name}）`);
+    }
+  }
+  check('V37', `Mock 語音解析：${mockCases.length} 句全部判別正確`, badMock.length === 0, badMock.join(' | '));
+  const amtCase = voice.parseVoiceText('我花了50元買菜', { friends: [] });
+  check('V37', 'Mock：金額有抓到（50 元）',
+    amtCase.amount === 50 && amtCase.unit === '元', `${amtCase.amount} ${amtCase.unit}`);
+  const noMatchCase = voice.parseVoiceText('今天天氣真好', { friends: [] });
+  check('V37', 'Mock：無法判別時回報失敗（不亂猜）',
+    noMatchCase.ok === false && noMatchCase.type === null);
+
+  // ── 大字體確認卡片 ──
+  check('V37', '有大字體確認卡片（原文 / 確認記下來 / 再說一次）',
+    /voice__card/.test(voiceSrc) && /確認記下來/.test(voiceSrc) && /再說一次/.test(voiceSrc));
+  check('V37', '確認卡片可微調類別（6 大類按鈕 + aria-pressed）',
+    /CATEGORIES/.test(voiceSrc) && /aria-pressed/.test(voiceSrc));
+
+  // ★ 走既有防呆 / 進度 / 原子交易（不可繞過）
+  check('V37', '語音結果交給 ui.js 的 submitNote（同一套防呆）',
+    /submitNote\(type, itemName, 'voice'/.test(uiSrc7));
+  check('V37', 'voice.js 本身不直接寫資料庫',
+    !/commitRecord|addLog|runTx|indexedDB/.test(voiceSrc));
+  check('V37', 'source 標記為 voice', /'voice'/.test(uiSrc7));
+  check('V37', 'ui.js 有掛載語音槽位', /mountVoiceSlot\(el\.noteVoiceSlot/.test(uiSrc7));
+  check('V37', 'AGENTS 有 Phase 3 語音規定', /語音快速記事/.test(agents));
+}
+
+/* =========================================================================
+   V38 — 生活紀錄時間軸頁
+   ========================================================================= */
+section('V38 — 生活紀錄時間軸');
+{
+  const uiSrc8 = read('js/ui.js');
+  const voiceSrc2 = read('js/voice.js');
+  const cssAll4 = cssFiles.map(read).join('\n');
+
+  check('V38', 'index.html 有生活紀錄 Modal', html.includes('id="history-modal"'));
+  check('V38', 'ui.js 有 renderHistory / openHistoryPage',
+    /function renderHistory/.test(uiSrc8) && /function openHistoryPage/.test(uiSrc8));
+  check('V38', '選單有「生活紀錄」入口', /生活紀錄/.test(uiSrc8) && /openHistoryPage/.test(uiSrc8));
+  check('V38', '依本地 dateKey 分組', /log\.dateKey/.test(uiSrc8) && /localDateKey/.test(uiSrc8));
+  check('V38', '★ 沒有用 toISOString 產生日期',
+    !/toISOString\(\)/.test(uiSrc8 + storageSrc));
+  check('V38', '預設展開今日（details.open）',
+    /details\.open = true/.test(uiSrc8) && /timeline__day/.test(uiSrc8));
+  check('V38', '顯示時間 / 圖示 / 名稱 / 金額',
+    /timeline__time/.test(uiSrc8) && /timeline__emoji/.test(uiSrc8)
+    && /timeline__name/.test(uiSrc8) && /timeline__amount/.test(uiSrc8));
+  check('V38', '頂部統計：今日完成事項 / 新增建築 / 升級建築',
+    /今日完成事項/.test(uiSrc8) && /今日新增建築/.test(uiSrc8) && /今日升級建築/.test(uiSrc8));
+  check('V38', 'CSS 有時間軸樣式（.timeline__item / .timeline__stat）',
+    /\.timeline__item/.test(cssAll4) && /\.timeline__stat/.test(cssAll4));
+  check('V38', 'CSS 有語音樣式（.voice__card / .btn--voice）',
+    /\.voice__card/.test(cssAll4) && /\.btn--voice/.test(cssAll4));
+
+  // ── App Shell ──
+  check('V38', 'sw.js App Shell 納入 js/voice.js',
+    swSrc.includes("'./js/voice.js'") && exists('js/voice.js'));
+  const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
+  check('V38', 'sw.js 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
+  check('V38', '★ 零根路徑斜線（新增檔案不得引用 /assets/ 等）',
+    !/['"]\/assets\/|['"]\/sw\.js|['"]\/index\.html/.test(voiceSrc2 + uiSrc8));
+  check('V38', 'AGENTS 有生活紀錄時間軸驗收（A49）', /\|\s*A49\s\|/.test(agents));
+}
+
+/* =========================================================================
    額外：模組與 DOM 契約
    ========================================================================= */
 section('X — 模組與 DOM 契約');

@@ -561,6 +561,17 @@ export async function getPendingWarehouse() {
   return rows.sort((a, b) => a.grantedAt - b.grantedAt);
 }
 
+/**
+ * ★ 取「全部」倉庫建築（含已放置的）。
+ * 生活紀錄時間軸要統計「今天新增了幾棟建築」→ 需要看已放置的產出時間。
+ * @returns {Promise<Array<object>>}
+ */
+export async function getAllWarehouse() {
+  const rows = await runTx(STORES.WAREHOUSE, 'readonly', (s) =>
+    reqP(s[STORES.WAREHOUSE].getAll()));
+  return rows.sort((a, b) => (a.grantedAt || 0) - (b.grantedAt || 0));
+}
+
 export async function markWarehousePlaced(id) {
   const cur = await runTx(STORES.WAREHOUSE, 'readonly', (s) => reqP(s[STORES.WAREHOUSE].get(id)));
   if (!cur) return null;

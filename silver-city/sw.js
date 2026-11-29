@@ -11,7 +11,7 @@
  *   避免初次安裝時下載 24 張圖；Emoji Fallback 保證未快取時也不會破圖。
  * ========================================================================= */
 
-const CACHE_VERSION = 'silver-city-v3';
+const CACHE_VERSION = 'silver-city-v4';
 
 const CORE_ASSETS = [
   './',
@@ -34,6 +34,7 @@ const CORE_ASSETS = [
   './js/milestones.js',
   './js/ics.js',
   './js/audio.js',
+  './js/voice.js',
   './js/ui.js',
   './icons/icon.svg',
   './icons/icon-192.png',

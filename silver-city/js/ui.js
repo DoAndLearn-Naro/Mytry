@@ -19,12 +19,12 @@ import {
   SOCIAL_METHODS, getReminderTimes, syncReminderTimes,
   FRIEND_AVATARS, FRIEND_COLORS, FRIEND_COLOR_NAMES,
 } from './config.js';
-import { formatHeaderDate, formatCompactDate, formatClock, localDateKey } from './date.js';
+import { formatHeaderDate, formatCompactDate, formatClock, localDateKey, addDays } from './date.js';
 import {
   getProfile, getSettings, updateSettings, getPendingWarehouse, getLogsByType,
   getCollection, getFriends, putFriend, markWarehousePlaced,
   moveOrSwapBuilding, getMedicineSnooze, setMedicineSnooze, clearMedicineSnooze,
-  getProgressByDate,
+  getProgressByDate, getAllLogs, getAllWarehouse, getGrid,
 } from './storage.js';
 import {
   getTodayProgress, ensureToday, commitRecord, refreshMedicineTarget, setManualTarget,
@@ -44,6 +44,7 @@ import {
 import {
   sfxTap, sfxRecord, sfxReward, sfxError, sfxMerge, sfxMilestone, vibrate, setSoundOn,
 } from './audio.js';
+import { mountVoiceSlot } from './voice.js';
 
 /* ---------------------------------------------------------------------------
    DOM 參考
@@ -129,6 +130,11 @@ const el = {
   menuModal: $('menu-modal'),
   menuList: $('menu-list'),
 
+  // 生活紀錄時間軸
+  historyModal: $('history-modal'),
+  historyStats: $('history-stats'),
+  historyList: $('history-list'),
+
   // 朋友名單（新增／編輯／刪除）
   friendsModal: $('friends-modal'),
   friendsList: $('friends-list'),
@@ -182,6 +188,7 @@ let friendTalkTimer = null;
 let npcRemindTimer = null;
 let snoozeShown = false;       // 延後提醒是否已彈過
 let friendDraft = null;        // 朋友編輯草稿（新增／修改）
+let voiceController = null;    // 語音槽位控制器（js/voice.js）
 
 /* ---------------------------------------------------------------------------
    Toast / announce
@@ -223,6 +230,8 @@ function openModal(node, trigger) {
 }
 
 function closeModal(node) {
+  // ★ 關閉記事視窗時一定要停掉收音（麥克風不該在背景繼續開著）
+  if (node === el.noteModal && voiceController) voiceController.reset();
   node.hidden = true;
   node.style.zIndex = '';
   if (!document.querySelector('.modal:not([hidden])')) {
@@ -708,10 +717,40 @@ async function openNoteModal() {
   openModal(el.noteModal, null);
 }
 
+/**
+ * ★ 語音確認完成 → 走**同一套**防呆 / 進度 / 原子交易（與手動點擊完全相同）。
+ */
+async function onVoiceConfirm(payload) {
+  const type = payload?.type;
+  const itemName = String(payload?.itemName || '').trim();
+  if (!type || !itemName) {
+    sfxError();
+    toast('請先選類別並輸入名稱喔！', 'bad');
+    return;
+  }
+  sfxTap();
+  const extra = {};
+  if (payload.amount != null && Number(payload.amount) > 0) {
+    extra.amount = Number(payload.amount);
+  }
+  await submitNote(type, itemName, 'voice', extra);
+}
+
 /** 渲染 Step 1：6 大類大按鈕（顯示今日進度） */
 async function renderNoteStep1() {
   const todayKey = localDateKey();
   el.noteCats.innerHTML = '';
+
+  // ★ 語音快速記事（主動顯示於最上方槽位；不支援時顯示柔和提示）
+  if (voiceController) {
+    voiceController.destroy();
+    voiceController = null;
+  }
+  voiceController = mountVoiceSlot(el.noteVoiceSlot, {
+    onConfirm: (payload) => { onVoiceConfirm(payload).catch(() => {}); },
+    getFriends: () => getFriends(),
+  });
+
   for (const category of CATEGORIES) {
     const p = await getTodayProgress(category.type, todayKey);
     const btn = document.createElement('button');
@@ -742,6 +781,7 @@ async function renderNoteStep1() {
 async function openNoteStep2(type) {
   currentNoteType = type;
   const category = getCategory(type);
+  if (voiceController) voiceController.reset();
   el.noteTitle.textContent = `${category.emoji} ${category.actionLabel}`;
   el.noteStep1.hidden = true;
   el.noteStep2.hidden = false;
@@ -1249,6 +1289,7 @@ async function openMedicationPicker(pending) {
 async function afterNoteRecord(result) {
   sfxRecord();
   vibrate(60);
+  if (voiceController) voiceController.reset();
   await renderTopbar();
   await renderBoard();
 
@@ -1699,6 +1740,7 @@ function openMenu() {
   el.menuList.innerHTML = '';
 
   const items = [
+    { label: '📖 生活紀錄', desc: '看看今天記了什麼', action: async () => { closeModal(el.menuModal); await openHistoryPage(); } },
     { label: '🎨 主題館', desc: '換一套城市的樣子', action: async () => { closeModal(el.menuModal); await openThemeGallery(); } },
     { label: '🏆 收藏圖鑑', desc: '退休的建築都在這裡', action: async () => { closeModal(el.menuModal); await renderCollection(); openModal(el.collectionModal, null); } },
     { label: '👥 朋友名單', desc: '來陪你聊天的人', action: async () => { closeModal(el.menuModal); await showFriendsList(); } },
@@ -1717,10 +1759,137 @@ function openMenu() {
   // Phase 3 預留入口（先顯示「即將推出」）
   const soon = document.createElement('p');
   soon.className = 'menu__soon';
-  soon.textContent = '🕒 即將推出：歷史紀錄、備份還原、今日明信片';
+  soon.textContent = '🕒 即將推出：備份還原、今日明信片';
   el.menuList.appendChild(soon);
 
   openModal(el.menuModal, null);
+}
+
+/* =========================================================================
+   ★ 生活紀錄時間軸（Phase 3 上半）
+   ---------------------------------------------------------------------------
+   · 依「本地 dateKey」由新到舊分組（今天 → 昨天 → 更早）
+   · 每筆顯示：時間 / 類別圖示 / 項目名稱 / 金額（有才顯示）
+   · 頂部統計：今日完成事項數 + 今日新增／升級建築
+   ========================================================================= */
+
+/** 開啟生活紀錄時間軸 */
+async function openHistoryPage() {
+  await renderHistory();
+  openModal(el.historyModal, null);
+}
+
+/** 日期標籤：今天 / 昨天 / 11/28 週六 */
+function historyDayLabel(dateKey, todayKey) {
+  if (dateKey === todayKey) return '今天';
+  if (dateKey === addDays(todayKey, -1)) return '昨天';
+  return formatCompactDate(dateKey);
+}
+
+/** 渲染生活紀錄時間軸 */
+async function renderHistory() {
+  const todayKey = localDateKey();
+  const logs = await getAllLogs();
+
+  // ── 依本地 dateKey 分組 ──
+  const groups = new Map();
+  for (const log of logs) {
+    const key = log.dateKey || localDateKey(new Date(log.time_stamp || Date.now()));
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(log);
+  }
+  for (const list of groups.values()) {
+    list.sort((a, b) => (b.time_stamp || 0) - (a.time_stamp || 0));
+  }
+
+  // ── 統計 ──
+  const isToday = (ts) => localDateKey(new Date(ts || 0)) === todayKey;
+  const todayLogs = groups.get(todayKey) || [];
+  const warehouse = await getAllWarehouse();
+  const grid = await getGrid();
+  const newBuildings = warehouse.filter((w) => isToday(w.grantedAt)).length;
+  const upgraded = grid.filter((c) => (Number(c.level) || 1) >= 2 && isToday(c.placedAt)).length;
+
+  el.historyStats.innerHTML = '';
+  const stats = [
+    { num: todayLogs.length, label: '今日完成事項' },
+    { num: newBuildings, label: '今日新增建築' },
+    { num: upgraded, label: '今日升級建築' },
+  ];
+  for (const s of stats) {
+    const box = document.createElement('div');
+    box.className = 'timeline__stat';
+    const num = document.createElement('span');
+    num.className = 'timeline__stat-num';
+    num.textContent = String(s.num);
+    const label = document.createElement('span');
+    label.className = 'timeline__stat-label';
+    label.textContent = s.label;
+    box.append(num, label);
+    el.historyStats.appendChild(box);
+  }
+
+  // ── 時間軸清單（新 → 舊） ──
+  el.historyList.innerHTML = '';
+  const days = [...groups.keys()].sort((a, b) => (a < b ? 1 : -1));
+
+  if (!days.length) {
+    const empty = document.createElement('p');
+    empty.className = 'empty';
+    empty.textContent = '還沒有任何紀錄喔～記下第一件事吧！';
+    el.historyList.appendChild(empty);
+    return;
+  }
+
+  for (const day of days) {
+    const items = groups.get(day);
+    const details = document.createElement('details');
+    details.className = 'timeline__day';
+    if (day === todayKey) details.open = true;      // ★ 預設展開今日
+
+    const summary = document.createElement('summary');
+    summary.className = 'timeline__dayhead';
+    const label = document.createElement('span');
+    label.className = 'timeline__daylabel';
+    label.textContent = historyDayLabel(day, todayKey);
+    const count = document.createElement('span');
+    count.className = 'timeline__daycount';
+    count.textContent = `${items.length} 件事`;
+    summary.append(label, count);
+    details.appendChild(summary);
+
+    const ul = document.createElement('ul');
+    ul.className = 'timeline__items';
+    for (const log of items) {
+      const li = document.createElement('li');
+      li.className = 'timeline__item';
+
+      const time = document.createElement('span');
+      time.className = 'timeline__time';
+      time.textContent = formatClock(log.time_stamp);
+
+      const emoji = document.createElement('span');
+      emoji.className = 'timeline__emoji';
+      emoji.setAttribute('aria-hidden', 'true');
+      emoji.textContent = getCategory(log.type).emoji;
+
+      const name = document.createElement('span');
+      name.className = 'timeline__name';
+      name.textContent = log.itemName;
+
+      li.append(time, emoji, name);
+
+      if (log.amount != null && Number(log.amount) > 0) {
+        const amount = document.createElement('span');
+        amount.className = 'timeline__amount';
+        amount.textContent = log.type === 'water' ? `${log.amount} cc` : `${log.amount} 元`;
+        li.appendChild(amount);
+      }
+      ul.appendChild(li);
+    }
+    details.appendChild(ul);
+    el.historyList.appendChild(details);
+  }
 }
 
 /** 朋友名單（新增／編輯／刪除） */
@@ -2305,7 +2474,7 @@ export function bindEvents() {
   for (const modal of [
     el.noteModal, el.medSetupModal, el.buildingModal, el.themeModal,
     el.collectionModal, el.warehouseModal, el.menuModal, el.snoozeModal,
-    el.friendsModal, el.friendEditModal,
+    el.friendsModal, el.friendEditModal, el.historyModal,
   ]) {
     const backdrop = modal.querySelector('.modal__backdrop');
     if (backdrop) backdrop.addEventListener('click', () => closeModal(modal));
@@ -2335,6 +2504,7 @@ export function bindEvents() {
     if (!el.collectionModal.hidden) { closeModal(el.collectionModal); return; }
     if (!el.warehouseModal.hidden) { closeModal(el.warehouseModal); return; }
     if (!el.menuModal.hidden) { closeModal(el.menuModal); return; }
+    if (!el.historyModal.hidden) { closeModal(el.historyModal); return; }
     if (!el.noteModal.hidden) { closeModal(el.noteModal); return; }
   });
 
