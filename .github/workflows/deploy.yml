@@ -57,8 +57,8 @@ jobs:
           cp -r warm-home/dist/. dist/warm-home/
           # home/ 是 zero-build 靜態 PWA，原始碼就是部署檔，直接整包複製
           cp -r home/. dist/home/
-          # 銀髮生活城市 也是 zero-build 靜態 PWA（純 Vanilla ES Modules + IndexedDB）
-          cp -r "銀髮生活城市/." dist/silver-city/
+          # silver-city 也是 zero-build 靜態 PWA（純 Vanilla ES Modules + IndexedDB）
+          cp -r "silver-city/." dist/silver-city/
           # 這些是開發用資料夾，不該出現在線上
           rm -rf dist/home/node_modules dist/home/shots dist/home/tools
           rm -f dist/home/package.json dist/home/package-lock.json
@@ -69,7 +69,7 @@ jobs:
 
       - name: Verify silver-city (zero-build PWA)
         run: |
-          cd "銀髮生活城市"
+          cd "silver-city"
           node tools/verify.mjs
           cd ..
           test -f dist/silver-city/manifest.json || (echo "❌ silver-city manifest 缺失" && exit 1)
