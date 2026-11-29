@@ -41,6 +41,7 @@ export const CATEGORIES = [
     unit: '次',
     hint: '今天要喝幾次水呢？',
     quickNames: ['喝水', '300cc', '500cc'],
+    inputPlaceholder: '例如：溫開水 300cc',
   },
   {
     type: 'medicine',
@@ -52,6 +53,7 @@ export const CATEGORIES = [
     unit: '次',
     hint: '今天要吃幾次藥呢？',
     quickNames: [],
+    inputPlaceholder: '例如：降血壓藥',
     isMedicine: true,
   },
   {
@@ -64,6 +66,7 @@ export const CATEGORIES = [
     unit: '次',
     hint: '今天花了多少錢呢？',
     quickNames: ['買菜', '交通', '醫療費'],
+    inputPlaceholder: '例如：買菜、早餐',
   },
   {
     type: 'garden',
@@ -75,6 +78,7 @@ export const CATEGORIES = [
     unit: '次',
     hint: '今天有運動或做園藝嗎？',
     quickNames: ['散步', '運動', '澆花'],
+    inputPlaceholder: '例如：公園散步 20 分鐘',
   },
   {
     type: 'social',
@@ -86,6 +90,7 @@ export const CATEGORIES = [
     unit: '次',
     hint: '今天有跟朋友聯絡嗎？',
     quickNames: ['泡茶聊天', '打電話', '拜訪朋友'],
+    inputPlaceholder: '例如：跟朋友泡茶',
   },
   {
     type: 'wellness',
@@ -97,6 +102,7 @@ export const CATEGORIES = [
     unit: '次',
     hint: '今天有好好照顧自己嗎？',
     quickNames: ['洗澡', '刷牙', '量血壓'],
+    inputPlaceholder: '例如：量血壓、伸展操',
   },
 ];
 
@@ -457,6 +463,17 @@ export const SNOOZE_MINUTES = 30;
 
 /** 記帳快捷金額 */
 export const VAULT_QUICK_AMOUNTS = [50, 100, 200, 500];
+
+/**
+ * ★ 喝水 Step 2「快速記錄」區塊的**內建** cc 快捷按鈕（永久提供）。
+ * 點一下 → 直接送出（仍走 30 分鐘防呆 + 進度緩衝）。
+ * amount 單位為 cc；name 沿用既有 water preset 命名（'300cc'…）。
+ */
+export const WATER_QUICK_CC = [
+  { label: '💧 小杯 200cc', name: '200cc', amount: 200 },
+  { label: '💧 一杯 300cc', name: '300cc', amount: 300 },
+  { label: '💧 一瓶 500cc', name: '500cc', amount: 500 },
+];
 
 /** 關心朋友的互動方式快捷 */
 export const SOCIAL_METHODS = ['打電話', '傳訊息', '見面'];

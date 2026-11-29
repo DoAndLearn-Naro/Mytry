@@ -1062,6 +1062,163 @@ section('V38 — 生活紀錄時間軸');
 }
 
 /* =========================================================================
+   V39 — 慢速語音收音 + Step 2 語音填字 + 喝水 cc 快捷 + 專屬 placeholder
+   ========================================================================= */
+section('V39 — 慢速收音 / 語音填字 / 喝水 cc 快捷');
+{
+  const voiceSrc3 = read('js/voice.js');
+  const uiSrc9 = read('js/ui.js');
+  const configSrc5 = read('js/config.js');
+  const voiceMod2 = await import(pathToFileURL(join(ROOT, 'js/voice.js')).href);
+
+  // ── ① 慢速收音引擎 ──
+  check('V39', 'voice.js 有慢速收音計時參數 VOICE_TIMING',
+    /VOICE_TIMING/.test(voiceSrc3) && /silenceMs:\s*2800/.test(voiceSrc3)
+    && /noInputTimeoutMs:\s*6000/.test(voiceSrc3) && /maxSessionMs:\s*15000/.test(voiceSrc3));
+  check('V39', '★ 收音使用 continuous = true（句中停頓不截斷）',
+    /continuous\s*=\s*true/.test(voiceSrc3));
+  check('V39', '★ 收音使用 interimResults = true（即時預覽）',
+    /interimResults\s*=\s*true/.test(voiceSrc3));
+  check('V39', '有「⏹ 我說完了」大按鈕（可立即結束）',
+    /我說完了/.test(voiceSrc3) && /VOICE_DONE_TEXT/.test(voiceSrc3));
+  check('V39', '收音中即時顯示已辨識文字預覽（aria-live=polite）',
+    /voice__preview/.test(voiceSrc3) && /voice__preview/.test(cssFiles.map(read).join('\n')));
+  check('V39', '慢速引擎有 createSlowVoiceSession（可重複使用）',
+    /export function createSlowVoiceSession/.test(voiceSrc3));
+  check('V39', '慢速引擎提供 createTranscriptAccumulator（多段拼接）',
+    /export function createTranscriptAccumulator/.test(voiceSrc3));
+  check('V39', '慢速引擎提供 evaluateCaptureState（靜音 / 逾時 / 上限判定）',
+    /export function evaluateCaptureState/.test(voiceSrc3));
+  check('V39', 'voice.js 仍不碰資料庫（純前端）',
+    !/commitRecord|addLog|runTx|indexedDB/.test(voiceSrc3));
+  check('V39', '★ 慢速收音仍零網路請求',
+    ![...voiceSrc3.matchAll(/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon/g)].length);
+
+  // ── ② Mock：慢速拼接（模擬長者句中停頓）──────────────────────────
+  {
+    const acc = voiceMod2.createTranscriptAccumulator();
+    // 模擬瀏覽器分兩段送回（中間停頓）：第一段 final、第二段 interim→final
+    acc.ingest([{ 0: { transcript: '我剛剛' }, isFinal: true }], 0, 0);
+    acc.ingest([
+      { 0: { transcript: '我剛剛' }, isFinal: true },
+      { 0: { transcript: '有點累' }, isFinal: false },
+    ], 1, 0);
+    acc.ingest([
+      { 0: { transcript: '我剛剛' }, isFinal: true },
+      { 0: { transcript: '有點累想休息' }, isFinal: true },
+    ], 1, 0);
+    check('V39', 'Mock 慢速拼接：多段結果累積成完整句子',
+      acc.text === '我剛剛有點累想休息', acc.text);
+
+    // 重新收音時的 offset 不覆蓋舊片段
+    const acc2 = voiceMod2.createTranscriptAccumulator();
+    acc2.ingest([{ 0: { transcript: '剛剛有' }, isFinal: true }], 0, 0);
+    const off = acc2.nextOffset();
+    acc2.ingest([{ 0: { transcript: '運動' }, isFinal: true }], 0, off);
+    check('V39', 'Mock 慢速拼接：重新收音不覆蓋前一段',
+      acc2.text === '剛剛有運動', acc2.text);
+  }
+
+  // ── ③ Mock：靜音 / 逾時 / 上限判定 ───────────────────────────────
+  {
+    const t0 = 1000;
+    const st = (o) => voiceMod2.evaluateCaptureState({
+      startedAt: t0, lastResultAt: t0, now: t0, hasText: false, ...o,
+    });
+    check('V39', 'Mock：2.8 秒靜音 → 自動停止（silence-stop）',
+      st({ hasText: true, now: t0 + 2800 }) === 'silence-stop');
+    check('V39', 'Mock：未滿 2.8 秒仍在收音（continue）',
+      st({ hasText: true, now: t0 + 2799 }) === 'continue');
+    check('V39', 'Mock：完全沒語音 6 秒 → 超時提示（no-input-timeout）',
+      st({ hasText: false, now: t0 + 6000 }) === 'no-input-timeout');
+    check('V39', 'Mock：單次收音上限 15 秒 → 強制結束（max-stop）',
+      st({ hasText: true, now: t0 + 15000 }) === 'max-stop');
+  }
+
+  // ── ④ Step 2 語音填字（「🎤 用說的填」）─────────────────────────────
+  check('V39', 'ui.js 有「🎤 用說的填」按鈕',
+    /用說的填/.test(uiSrc9));
+  check('V39', 'ui.js 複用 voice.js 的慢速引擎（createSlowVoiceSession）',
+    /createSlowVoiceSession/.test(uiSrc9));
+  check('V39', 'ui.js 用 buildDictationFill 回填輸入框',
+    /buildDictationFill/.test(uiSrc9));
+  check('V39', 'voice.js 有 buildDictationFill（water 保留 cc / vault 同步金額）',
+    /export function buildDictationFill/.test(voiceSrc3));
+  {
+    const w = voiceMod2.buildDictationFill('我剛剛喝了300cc的水', 'water');
+    check('V39', 'Mock：water 語音填字自動保留容量文字',
+      w.amount === 300 && /300cc/.test(w.name), `${w.name} / ${w.amount}`);
+    const v = voiceMod2.buildDictationFill('我花了50元買菜', 'vault');
+    check('V39', 'Mock：vault 語音填字同步金額',
+      v.amount === 50 && v.name === '買菜', `${v.name} / ${v.amount}`);
+  }
+  check('V39', '不支援語音時顯示柔和提示（不報錯、不隱藏）',
+    /VOICE_UNSUPPORTED_TEXT/.test(uiSrc9) && /isVoiceSupported/.test(uiSrc9));
+  check('V39', '關閉記事視窗時銷毀聽寫（麥克風不留在背景）',
+    /destroyDictations\(\)/.test(uiSrc9));
+
+  // ── ⑤ 空白輸入 inline 防呆 ───────────────────────────────────────
+  check('V39', '空白名稱有 inline 提示（role=alert，非靜默）',
+    /note__inline-hint/.test(uiSrc9) && /setAttribute\('role', 'alert'\)/.test(uiSrc9));
+  check('V39', '空白名稱不會寫入資料（先擋下再 submitNote）',
+    /if \(!name\)[\s\S]{0,240}return;[\s\S]{0,80}submitNote/.test(uiSrc9));
+
+  // ── ⑥ 各類別專屬 placeholder ──────────────────────────────────────
+  {
+    const placeholders = Object.fromEntries(
+      config.CATEGORIES.map((c) => [c.type, c.inputPlaceholder]));
+    const allPresent = config.CATEGORIES.every(
+      (c) => typeof c.inputPlaceholder === 'string' && c.inputPlaceholder.trim().length > 0);
+    check('V39', 'config 為 6 大類別各定義專屬 placeholder', allPresent,
+      Object.entries(placeholders).map(([k, v]) => `${k}=${v}`).join(' | '));
+    check('V39', '各類 placeholder 互不相同（喝水不再是降血壓藥）',
+      new Set(Object.values(placeholders)).size === 6,
+      Object.values(placeholders).join(' | '));
+    check('V39', '喝水 placeholder 含 300cc 範例',
+      /300cc/.test(placeholders.water || ''), placeholders.water);
+    check('V39', '運動 placeholder 含「公園散步」範例',
+      /公園散步/.test(placeholders.garden || ''), placeholders.garden);
+    check('V39', '記帳 placeholder 含「買菜」範例',
+      /買菜/.test(placeholders.vault || ''), placeholders.vault);
+    check('V39', '保健 placeholder 含「量血壓」範例',
+      /量血壓/.test(placeholders.wellness || ''), placeholders.wellness);
+    check('V39', '吃藥 placeholder 含「降血壓藥」範例',
+      /降血壓藥/.test(placeholders.medicine || ''), placeholders.medicine);
+    check('V39', 'ui.js 由 config 取 placeholder（不再寫死「例如：降血壓藥」）',
+      /inputPlaceholder/.test(uiSrc9)
+      && !/input\.placeholder = '例如：降血壓藥'/.test(uiSrc9));
+  }
+
+  // ── ⑦ 喝水 cc 內建快捷按鈕 ───────────────────────────────────────
+  {
+    const cc = config.WATER_QUICK_CC || [];
+    check('V39', 'config 有 WATER_QUICK_CC（3 顆內建 cc 快捷）',
+      Array.isArray(cc) && cc.length === 3, `${cc.length} 顆`);
+    check('V39', '喝水 cc 快捷為 200 / 300 / 500 cc',
+      cc.map((q) => q.amount).join(',') === '200,300,500',
+      cc.map((q) => q.amount).join(','));
+    check('V39', '喝水 cc 快捷含「小杯 / 一杯 / 一瓶」字樣',
+      /小杯/.test(cc[0]?.label || '') && /一杯/.test(cc[1]?.label || '')
+      && /一瓶/.test(cc[2]?.label || ''),
+      cc.map((q) => q.label).join(' | '));
+    check('V39', 'ui.js 渲染喝水 cc 快捷（走 submitNote → 防呆 + 進度緩衝）',
+      /WATER_QUICK_CC/.test(uiSrc9)
+      && /submitNote\('water', q\.name, 'quick', \{ amount: q\.amount \}\)/.test(uiSrc9));
+    check('V39', '★ 已移除「先按下面的按鈕記一次吧」矛盾文案',
+      !/先按下面的按鈕記一次吧/.test(
+        uiSrc9.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')));
+    check('V39', '喝水 Step 2 永久提供 cc 快捷（非僅在有歷史時）',
+      /type === 'water'/.test(uiSrc9) && /快速記錄（點一下就好）/.test(uiSrc9));
+  }
+
+  // ── ⑧ 新增藥品名也支援語音填字 ───────────────────────────────────
+  check('V39', '新增藥品名欄位也有語音填字',
+    /med-setup-dictation/.test(html) && /mountMedSetupDictation/.test(uiSrc9));
+  check('V39', '藥品名稱語音填字保留原話（preferRaw）',
+    /preferRaw/.test(uiSrc9) && /preferRaw/.test(voiceSrc3));
+}
+
+/* =========================================================================
    額外：模組與 DOM 契約
    ========================================================================= */
 section('X — 模組與 DOM 契約');

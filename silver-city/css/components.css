@@ -349,6 +349,56 @@
 }
 
 /* ==========================================================================
+   ★ 語音收音（慢速引擎）與 Step 2 語音填字
+   ========================================================================== */
+
+/* 收音中的即時文字預覽（讓長者知道系統還在聽） */
+.voice__preview {
+  font-size: var(--fs-body);
+  font-weight: 700;
+  color: var(--c-ink);
+  text-align: center;
+  line-height: 1.6;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  min-height: 48px;
+  background: var(--c-surface-2);
+  border: 2px dashed var(--c-line);
+  border-radius: var(--radius);
+  word-break: break-word;
+}
+.voice__preview:empty { display: none; }
+
+/* Step 2 欄位旁的「🎤 用說的填」控制項 */
+.note__dictation {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.note__dictation-btn {
+  min-height: var(--tap-primary);
+}
+.note__dictation-status {
+  font-size: var(--fs-note);
+  font-weight: 700;
+  color: var(--c-ink-soft);
+  line-height: 1.6;
+  margin: 0;
+}
+.note__dictation-status[hidden] { display: none; }
+
+/* 空白輸入的溫和 inline 提示（不可靜默無反應） */
+.note__inline-hint {
+  font-size: var(--fs-note);
+  font-weight: 700;
+  color: var(--c-warn);
+  line-height: 1.5;
+  margin: 8px 0 0;
+}
+.note__inline-hint[hidden] { display: none; }
+
+/* ==========================================================================
    防呆確認視窗（大字體）
    ========================================================================== */
 .dedupe__text {

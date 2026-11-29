@@ -15,7 +15,7 @@
 import {
   CATEGORIES, getCategory, getBuilding, getBuildingName, getBuildingImagePath,
   getTheme, getThemeList, CHEERS, MEDICATION_TEMPLATES, MEDICATION_LIMITS,
-  MEDICINE_SAFE_INTERVAL_MINUTES, SNOOZE_MINUTES, VAULT_QUICK_AMOUNTS,
+  MEDICINE_SAFE_INTERVAL_MINUTES, SNOOZE_MINUTES, VAULT_QUICK_AMOUNTS, WATER_QUICK_CC,
   SOCIAL_METHODS, getReminderTimes, syncReminderTimes,
   FRIEND_AVATARS, FRIEND_COLORS, FRIEND_COLOR_NAMES,
 } from './config.js';
@@ -44,7 +44,10 @@ import {
 import {
   sfxTap, sfxRecord, sfxReward, sfxError, sfxMerge, sfxMilestone, vibrate, setSoundOn,
 } from './audio.js';
-import { mountVoiceSlot } from './voice.js';
+import {
+  mountVoiceSlot, createSlowVoiceSession, buildDictationFill, isVoiceSupported,
+  VOICE_UNSUPPORTED_TEXT, VOICE_DONE_TEXT,
+} from './voice.js';
 
 /* ---------------------------------------------------------------------------
    DOM 參考
@@ -150,6 +153,7 @@ const el = {
   // 藥品方案
   medSetupModal: $('med-setup-modal'),
   medSetupName: $('med-setup-name'),
+  medSetupDictation: $('med-setup-dictation'),
   medSetupShort: $('med-setup-short'),
   medSetupLong: $('med-setup-long'),
   medSetupDaily: $('med-setup-daily'),
@@ -231,7 +235,17 @@ function openModal(node, trigger) {
 
 function closeModal(node) {
   // ★ 關閉記事視窗時一定要停掉收音（麥克風不該在背景繼續開著）
-  if (node === el.noteModal && voiceController) voiceController.reset();
+  if (node === el.noteModal) {
+    if (voiceController) voiceController.reset();
+    destroyDictations();
+  }
+  if (node === el.medSetupModal) {
+    destroyDictations('med-setup');
+    if (medSetupDictation) {
+      try { medSetupDictation.destroy(); } catch { /* 已停止 */ }
+      medSetupDictation = null;
+    }
+  }
   node.hidden = true;
   node.style.zIndex = '';
   if (!document.querySelector('.modal:not([hidden])')) {
@@ -782,6 +796,8 @@ async function openNoteStep2(type) {
   currentNoteType = type;
   const category = getCategory(type);
   if (voiceController) voiceController.reset();
+  // ★ 換類別 → 先停掉上一個類別的聽寫（麥克風不可留在背景）
+  destroyDictations();
   el.noteTitle.textContent = `${category.emoji} ${category.actionLabel}`;
   el.noteStep1.hidden = true;
   el.noteStep2.hidden = false;
@@ -799,6 +815,8 @@ let currentNoteType = null;
 async function renderNoteStep2(type) {
   const body = el.noteStep2Body;
   body.innerHTML = '';
+  // ★ 重新渲染 Step 2 → 先停掉舊的聽寫
+  destroyDictations();
   const todayKey = localDateKey();
   const p = await getTodayProgress(type, todayKey);
 
@@ -823,30 +841,49 @@ async function renderNoteStep2(type) {
   }
 }
 
-/** 一般類別（water / garden / wellness）：歷史前 3 高頻快捷 */
+/** 一般類別（water / garden / wellness）：內建快捷 + 歷史前 3 高頻快捷 */
 async function renderQuickStep(body, type) {
   const top = await getTopPresets(type, 3);
-  const section = document.createElement('div');
-  section.className = 'note__section';
-  const title = document.createElement('p');
-  title.className = 'note__section-title';
-  title.textContent = top.length ? '常常記的（點一下就好）' : '快速記錄';
-  section.appendChild(title);
 
-  if (!top.length) {
+  // ★ 喝水：永久提供 3 顆內建 cc 快捷按鈕（不依賴歷史紀錄）
+  if (type === 'water') {
+    const section = document.createElement('div');
+    section.className = 'note__section';
+    const title = document.createElement('p');
+    title.className = 'note__section-title';
+    title.textContent = '快速記錄（點一下就好）';
+    section.appendChild(title);
+    const row = document.createElement('div');
+    row.className = 'note__grid';
+    for (const q of WATER_QUICK_CC) {
+      row.appendChild(makeQuickButton(q.label, () => submitNote('water', q.name, 'quick', { amount: q.amount })));
+    }
+    section.appendChild(row);
+    body.appendChild(section);
+  }
+
+  // 使用者自己的歷史快捷（自訂項目）
+  if (top.length) {
+    const section = document.createElement('div');
+    section.className = 'note__section';
+    const title = document.createElement('p');
+    title.className = 'note__section-title';
+    title.textContent = '常常記的（點一下就好）';
+    section.appendChild(title);
+    const row = document.createElement('div');
+    row.className = 'note__grid';
+    for (const preset of top) {
+      row.appendChild(makeQuickButton(preset.itemName, () => submitNote(type, preset.itemName, 'quick')));
+    }
+    section.appendChild(row);
+    body.appendChild(section);
+  } else if (type !== 'water') {
+    // ★ 空白清單時不再寫「按下面的按鈕記一次吧」（下方其實沒有按鈕 → 文案矛盾）
     const hint = document.createElement('p');
     hint.className = 'empty';
-    hint.textContent = '還沒有紀錄過，先按下面的按鈕記一次吧。';
-    section.appendChild(hint);
+    hint.textContent = '還沒有紀錄過，可以直接在下面輸入名稱。';
+    body.appendChild(hint);
   }
-
-  const row = document.createElement('div');
-  row.className = 'note__grid';
-  for (const preset of top) {
-    row.appendChild(makeQuickButton(preset.itemName, () => submitNote(type, preset.itemName, 'quick')));
-  }
-  section.appendChild(row);
-  body.appendChild(section);
 
   // 自訂名稱
   const custom = makeCustomNameBlock(type);
@@ -935,7 +972,14 @@ async function renderVaultStep(body, type) {
   });
   body.appendChild(submit);
 
-  body.appendChild(makeCustomNameBlock('vault'));
+  // ★ 自訂名稱（含「🎤 用說的填」→ 語音填字時自動保留金額）
+  body.appendChild(makeCustomNameBlock('vault', {
+    getExtra: () => {
+      const amountInput = document.getElementById('note-amount');
+      const amount = Number(amountInput?.value || 0);
+      return amount > 0 ? { amount } : {};
+    },
+  }));
 }
 
 /** 關心朋友：朋友大按鈕 + 互動方式 */
@@ -1117,8 +1161,146 @@ function makeQuickButton(label, onClick) {
   return btn;
 }
 
-/** 自訂名稱區塊 */
-function makeCustomNameBlock(type) {
+/* ---------------------------------------------------------------------------
+   ★ Step 2 欄位語音聽寫（「🎤 用說的填」）
+   ------------------------------------------------------------------------- */
+
+/** 目前開啟中的聽寫工作階段（key → session）。關閉視窗 / 換頁時一定要銷毀（麥克風不可留在背景） */
+const dictationSessions = new Map();
+
+/** 銷毀指定（或全部）聽寫工作階段 */
+function destroyDictations(key = null) {
+  const keys = key === null ? [...dictationSessions.keys()] : [key];
+  for (const k of keys) {
+    const s = dictationSessions.get(k);
+    if (!s) continue;
+    try { s.destroy(); } catch { /* 已停止 */ }
+    dictationSessions.delete(k);
+  }
+}
+
+/**
+ * ★ 建立「🎤 用說的填」控制項（複用 voice.js 的慢速收音引擎）。
+ *
+ * · 辨識完成 → 直接把名稱填入輸入框（water 保留 cc、vault 同步金額欄）
+ * · 不支援語音 → 顯示柔和不可用提示（不報錯、不隱藏按鈕）
+ * · 收音中顯示即時預覽 + 「⏹ 我說完了」按鈕
+ *
+ * @param {HTMLInputElement} input 要填入的輸入框
+ * @param {string} type 目前類別
+ * @param {{onFilled?: (result:{name:string, amount:number|null, unit:string}) => void,
+ *          button?: HTMLElement, preferRaw?: boolean, key?: string}} [opts]
+ * @returns {{element: HTMLElement, destroy: () => void}}
+ */
+function mountDictationControl(input, type, opts = {}) {
+  const {
+    onFilled = () => {}, button: existingBtn = null, preferRaw = false,
+    key = `step2-${type}`,
+  } = opts;
+
+  const wrap = document.createElement('div');
+  wrap.className = 'note__dictation';
+
+  const btn = existingBtn || document.createElement('button');
+  if (!existingBtn) {
+    btn.type = 'button';
+    btn.className = 'btn btn--soft btn--block note__dictation-btn';
+    btn.id = `note-dictate-${type}`;
+    btn.textContent = '🎤 用說的填';
+  }
+
+  const status = document.createElement('p');
+  status.className = 'note__dictation-status';
+  status.setAttribute('role', 'status');
+  status.setAttribute('aria-live', 'polite');
+  status.hidden = true;
+
+  const stop = document.createElement('button');
+  stop.type = 'button';
+  stop.className = 'btn btn--ghost btn--block';
+  stop.textContent = VOICE_DONE_TEXT;
+  stop.hidden = true;
+
+  let session = null;
+
+  const resetUI = () => {
+    if (session) {
+      try { session.destroy(); } catch { /* 已停止 */ }
+      dictationSessions.delete(key);
+      session = null;
+    }
+    btn.disabled = false;
+    btn.textContent = '🎤 用說的填';
+    stop.hidden = true;
+  };
+
+  btn.addEventListener('click', () => {
+    sfxTap();
+    if (session) {
+      // 已在收音 → 這一下就是「我說完了」
+      session.stop();
+      return;
+    }
+    // ★ 不支援語音 → 柔和提示（不報錯、不崩潰）
+    if (!isVoiceSupported()) {
+      status.hidden = false;
+      status.textContent = VOICE_UNSUPPORTED_TEXT;
+      return;
+    }
+    status.hidden = false;
+    status.textContent = '🎤 正在聽您說話，請慢慢說…';
+    btn.disabled = true;
+    btn.textContent = '🎤 正在聽…';
+    stop.hidden = false;
+
+    session = createSlowVoiceSession({
+      onPartial: (text) => {
+        status.hidden = false;
+        status.textContent = text ? `聽到：${text}` : '🎤 正在聽您說話，請慢慢說…';
+      },
+      onFinal: (text) => {
+        const result = buildDictationFill(text, type, { preferRaw });
+        resetUI();
+        input.value = result.name;
+        input.focus();
+        status.hidden = false;
+        status.textContent = `已填入：${result.name}（可以再修改）`;
+        onFilled(result);
+      },
+      onError: (message) => {
+        resetUI();
+        status.hidden = false;
+        status.textContent = message;
+      },
+      onUnsupported: () => {
+        resetUI();
+        status.hidden = false;
+        status.textContent = VOICE_UNSUPPORTED_TEXT;
+      },
+    });
+    dictationSessions.set(key, session);
+    session.start();
+  });
+
+  stop.addEventListener('click', () => {
+    sfxTap();
+    if (session) session.stop();
+  });
+
+  wrap.append(btn, status, stop);
+  return { element: wrap, destroy: resetUI };
+}
+
+/**
+ * ★ 自訂名稱區塊（含「🎤 用說的填」語音聽寫 + 空白輸入 inline 防呆）。
+ *
+ * @param {string} type 類別
+ * @param {{getExtra?: () => object}} [opts] 送出時額外的資料（例如 vault 的金額）
+ */
+function makeCustomNameBlock(type, opts = {}) {
+  const { getExtra = () => ({}) } = opts;
+  const category = getCategory(type);
+
   const wrap = document.createElement('div');
   wrap.className = 'note__section';
   const title = document.createElement('p');
@@ -1138,9 +1320,31 @@ function makeCustomNameBlock(type) {
   input.type = 'text';
   input.autocomplete = 'off';
   input.enterkeyhint = 'done';
-  input.placeholder = '例如：降血壓藥';
+  // ★ 各類別專屬提示字（喝水不再顯示「例如：降血壓藥」）
+  input.placeholder = category.inputPlaceholder || '例如：…';
   field.append(label, input);
+
+  // ★ 空白輸入的 inline 溫和提示（不可靜默無反應、不可寫入空白名稱）
+  const hint = document.createElement('p');
+  hint.className = 'note__inline-hint';
+  hint.id = `note-custom-hint-${type}`;
+  hint.setAttribute('role', 'alert');
+  hint.hidden = true;
+  field.appendChild(hint);
   wrap.appendChild(field);
+
+  // ★ 語音聽寫（所有含名稱輸入的類別都支援）
+  const dictation = mountDictationControl(input, type, {
+    onFilled: (result) => {
+      // vault：偵測到金額 → 同步填入選填金額欄
+      if (type === 'vault' && result.amount != null) {
+        const amountInput = document.getElementById('note-amount');
+        if (amountInput) amountInput.value = String(result.amount);
+      }
+      hint.hidden = true;
+    },
+  });
+  wrap.appendChild(dictation.element);
 
   const btn = document.createElement('button');
   btn.type = 'button';
@@ -1151,11 +1355,13 @@ function makeCustomNameBlock(type) {
     const name = input.value.trim();
     if (!name) {
       sfxError();
-      toast('請先輸入名稱喔！', 'bad');
+      hint.textContent = '請先輸入名稱，或用上面的「🎤 用說的填」說出來喔！';
+      hint.hidden = false;
       input.focus();
       return;
     }
-    submitNote(type, name, 'manual');
+    hint.hidden = true;
+    submitNote(type, name, 'manual', getExtra());
   });
   wrap.appendChild(btn);
   return wrap;
@@ -1456,7 +1662,32 @@ function openMedicationSetup(existing = null, pending = null) {
   el.medSetupName.value = existing?.itemName || '';
   el.medSetupBedtime.checked = false;
   renderMedSetup();
+  mountMedSetupDictation();
   openModal(el.medSetupModal, null);
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 新增藥品名稱 → 也支援「🎤 用說的填」
+   ------------------------------------------------------------------------- */
+let medSetupDictation = null;
+
+/** 把語音聽寫掛到「藥品名稱」欄位旁 */
+function mountMedSetupDictation() {
+  const host = el.medSetupDictation;
+  if (!host) return;
+  if (medSetupDictation) {
+    try { medSetupDictation.destroy(); } catch { /* 已停止 */ }
+    medSetupDictation = null;
+  }
+  host.innerHTML = '';
+  const ctl = mountDictationControl(el.medSetupName, 'medicine', {
+    // 藥品名稱要保留原話（使用者說「降血壓藥」就填「降血壓藥」）
+    preferRaw: true,
+    key: 'med-setup',
+    onFilled: () => { el.medSetupName.focus(); },
+  });
+  host.appendChild(ctl.element);
+  medSetupDictation = ctl;
 }
 
 /** 重繪藥品設定視窗 */

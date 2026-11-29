@@ -1,9 +1,11 @@
 /**
- * voice.js — 語音快速記事（Phase 3 上半）
+ * voice.js — 語音快速記事 + 慢速收音引擎（Phase 3 上半）
  * ---------------------------------------------------------------------------
  * 三個職責：
  *   1. 收音：Web Speech API（SpeechRecognition / webkitSpeechRecognition），
  *      lang = 'zh-TW'；**使用者主動點擊才啟動**（不自動開麥克風）。
+ *      ★ 慢速收音引擎：continuous + interimResults，句中停頓不截斷，
+ *        自訂靜音容忍 2.8 秒 → 自動停止並確認。
  *   2. ★ 純前端確定性解析：Keyword + Regex 判別 6 大類、帶出項目名稱與金額。
  *      **嚴禁** fetch / XHR / 任何外部 API（辨識完全在本機瀏覽器完成）。
  *   3. 渲染「大字體確認卡片」→ 使用者確認後，才交給 ui.js 的 submitNote()，
@@ -23,6 +25,20 @@ export const VOICE_LISTENING_TEXT = '🎤 正在聽您說話，請慢慢說…';
 export const VOICE_NOT_CLEAR_TEXT = '沒聽清楚，請再說一次';
 /** 麥克風被拒絕時的提示 */
 export const VOICE_DENIED_TEXT = '麥克風沒有開啟，請允許錄音，或直接點下方分類。';
+/** 使用者主動結束收音的按鈕文案 */
+export const VOICE_DONE_TEXT = '⏹ 我說完了';
+
+/**
+ * ★ 慢速收音的時間規則（適配長者慢速說話、句中停頓）。
+ *   silenceMs        連續多久沒有新語音 → 自動停止並進入確認
+ *   noInputTimeoutMs 完全沒有語音輸入 → 多久後提示「沒聽清楚」
+ *   maxSessionMs     單次收音上限（避免無限占用麥克風）
+ */
+export const VOICE_TIMING = {
+  silenceMs: 2800,
+  noInputTimeoutMs: 6000,
+  maxSessionMs: 15000,
+};
 
 /* ---------------------------------------------------------------------------
    環境偵測
@@ -94,8 +110,8 @@ export function extractAmount(text, type = null) {
  * @param {string} text 辨識到的原文
  * @param {{friends?: Array<{name?:string}>}} [options]
  * @returns {{
- *   ok:boolean, raw:string, type:string|null, itemName:string,
- *   amount:number|null, unit:string, keyword:string, reason:string|null
+ *  ok:boolean, raw:string, type:string|null, itemName:string,
+ *  amount:number|null, unit:string, keyword:string, reason:string|null
  * }}
  */
 export function parseVoiceText(text, options = {}) {
@@ -181,6 +197,332 @@ export function parseVoiceText(text, options = {}) {
 }
 
 /* ---------------------------------------------------------------------------
+   ★ 慢速收音：純邏輯（可在 Node 端 Mock 測試）
+   ------------------------------------------------------------------------- */
+
+/**
+ * ★ 語音片段累積器（純函式工廠，無 DOM / 無網路）。
+ *
+ * 瀏覽器在 `continuous + interimResults` 模式下會把一句話拆成多個
+ * `results` 片段；本累積器以「片段索引 → 文字」保存，
+ * 之後依索引順序拼接 → 得到完整句子（句中停頓不會被截斷）。
+ *
+ * @returns {{
+ *   ingest: (results:ArrayLike<any>, resultIndex?:number, offset?:number) => string,
+ *   nextOffset: () => number,
+ *   text: string,
+ *   hasText: boolean,
+ *   reset: () => void,
+ * }}
+ */
+export function createTranscriptAccumulator() {
+  /** @type {Map<number, string>} */
+  const segments = new Map();
+
+  return {
+    /**
+     * 餵入一批瀏覽器結果。
+     * @param {ArrayLike<any>} results SpeechRecognitionResultList（近似陣列）
+     * @param {number} [resultIndex] 本次變動的起始索引
+     * @param {number} [offset] 本批結果在整句中的起始偏移（重啟收音時用）
+     */
+    ingest(results, resultIndex = 0, offset = 0) {
+      const list = Array.from(results || []);
+      for (let i = resultIndex; i < list.length; i++) {
+        const r = list[i];
+        const t = r && r[0] ? String(r[0].transcript || '') : '';
+        if (!t) continue;
+        segments.set(offset + i, t.replace(/\s+/g, ' ').trim());
+      }
+      return this.text;
+    },
+
+    /** 下一批結果應使用的起始偏移（避免重啟收音時覆蓋舊片段） */
+    nextOffset() {
+      if (!segments.size) return 0;
+      let max = -1;
+      for (const k of segments.keys()) if (k > max) max = k;
+      return max + 1;
+    },
+
+    /** 完整句子 */
+    get text() {
+      const keys = [...segments.keys()].sort((a, b) => a - b);
+      return keys.map((k) => segments.get(k)).join('');
+    },
+
+    /** 是否已經有語音內容 */
+    get hasText() {
+      return this.text.length > 0;
+    },
+
+    /** 清空 */
+    reset() {
+      segments.clear();
+    },
+  };
+}
+
+/**
+ * ★ 收音狀態判定（純函式）。
+ *
+ * @param {{startedAt?:number, lastResultAt?:number, now?:number, hasText?:boolean, timing?:object}} state
+ * @returns {'continue'|'silence-stop'|'no-input-timeout'|'max-stop'}
+ */
+export function evaluateCaptureState(state = {}) {
+  const t = state.timing || VOICE_TIMING;
+  const startedAt = Number(state.startedAt) || 0;
+  const lastResultAt = Number(state.lastResultAt) || startedAt;
+  const now = Number(state.now) || 0;
+  const hasText = Boolean(state.hasText);
+
+  if (now - startedAt >= t.maxSessionMs) return 'max-stop';
+  if (!hasText && now - startedAt >= t.noInputTimeoutMs) return 'no-input-timeout';
+  if (hasText && now - lastResultAt >= t.silenceMs) return 'silence-stop';
+  return 'continue';
+}
+
+/**
+ * ★ 建立慢速收音工作階段（瀏覽器端）。
+ *
+ * @param {{
+ *   onPartial?: (text:string) => void,
+ *   onFinal?: (text:string, reason:string) => void,
+ *   onError?: (message:string, reason:string) => void,
+ *   onUnsupported?: () => void,
+ *   timing?: object,
+ * }} [handlers]
+ * @returns {{
+ *   start: () => boolean,
+ *   stop: () => void,
+ *   destroy: () => void,
+ *   isActive: () => boolean,
+ *   text: string,
+ * }}
+ */
+export function createSlowVoiceSession(handlers = {}) {
+  const {
+    onPartial = () => {},
+    onFinal = () => {},
+    onError = () => {},
+    onUnsupported = () => {},
+    timing = VOICE_TIMING,
+  } = handlers;
+
+  const acc = createTranscriptAccumulator();
+  let recognition = null;
+  let active = false;
+  let startedAt = 0;
+  let lastResultAt = 0;
+  let timer = null;
+  let baseIndex = 0;
+  let restarts = 0;
+
+  const clearTimer = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  };
+
+  /** 收音結束（自動或手動）：有內容 → onFinal；沒內容 → onError */
+  const finalize = (reason) => {
+    if (!active) return;
+    active = false;
+    clearTimer();
+    try { if (recognition) recognition.abort(); } catch { /* 已停止 */ }
+    recognition = null;
+    const text = acc.text;
+    if (!text) {
+      onError(reason === 'denied' ? VOICE_DENIED_TEXT : VOICE_NOT_CLEAR_TEXT, reason);
+      return;
+    }
+    onFinal(text, reason);
+  };
+
+  /** 每 250ms 檢查一次靜音 / 逾時 / 上限 */
+  const tick = () => {
+    timer = null;
+    if (!active) return;
+    const verdict = evaluateCaptureState({
+      startedAt,
+      lastResultAt,
+      now: Date.now(),
+      hasText: acc.hasText,
+      timing,
+    });
+    if (verdict === 'continue') {
+      timer = setTimeout(tick, 250);
+      return;
+    }
+    if (verdict === 'no-input-timeout') {
+      finalize('no-input-timeout');
+      return;
+    }
+    finalize(verdict);
+  };
+
+  /** 啟動（或重啟）一次瀏覽器收音 */
+  const runRecognition = () => {
+    const Ctor = getSpeechRecognitionCtor();
+    if (!Ctor) {
+      active = false;
+      clearTimer();
+      onUnsupported();
+      return false;
+    }
+    try {
+      recognition = new Ctor();
+    } catch {
+      active = false;
+      clearTimer();
+      onUnsupported();
+      return false;
+    }
+
+    recognition.lang = 'zh-TW';
+    // ★ 慢速收音：句子不因停頓被瀏覽器截斷 + 即時回饋已辨識文字
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
+
+    recognition.onresult = (event) => {
+      const text = acc.ingest(event?.results, event?.resultIndex ?? 0, baseIndex);
+      lastResultAt = Date.now();
+      onPartial(text);
+    };
+
+    recognition.onerror = (event) => {
+      const err = String(event?.error || '');
+      if (err === 'not-allowed' || err === 'service-not-allowed') {
+        finalize('denied');
+        return;
+      }
+      if (err === 'no-speech' || err === 'aborted') return; // 由計時器接手
+      finalize('error');
+    };
+
+    recognition.onend = () => {
+      // ★ 瀏覽器自行結束收音的處置：
+      //   · 已有語音內容 → 視為「話說完了」直接收尾（避免重開收音把同一句話接兩次）
+      //   · 尚無內容   → 在時限內重新開啟，等使用者開口（最多 3 次）
+      if (!active) return;
+      if (Date.now() - startedAt >= timing.maxSessionMs) {
+        finalize('max-stop');
+        return;
+      }
+      if (acc.hasText) {
+        finalize('end');
+        return;
+      }
+      if (restarts >= 3) {
+        finalize('no-input-timeout');
+        return;
+      }
+      restarts++;
+      baseIndex = acc.nextOffset();
+      try {
+        recognition.start();
+      } catch {
+        finalize('end');
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch {
+      active = false;
+      clearTimer();
+      onError(VOICE_NOT_CLEAR_TEXT, 'start-failed');
+      return false;
+    }
+    return true;
+  };
+
+  return {
+    /** 開始收音 */
+    start() {
+      if (active) return false;
+      acc.reset();
+      active = true;
+      startedAt = Date.now();
+      lastResultAt = startedAt;
+      baseIndex = 0;
+      if (!runRecognition()) return false;
+      clearTimer();
+      timer = setTimeout(tick, 250);
+      return true;
+    },
+
+    /** 使用者按「我說完了」→ 立即結束（走同一條確認流程） */
+    stop() {
+      finalize('manual');
+    },
+
+    /** 銷毀（關視窗 / 換頁時呼叫，確保麥克風關閉） */
+    destroy() {
+      active = false;
+      clearTimer();
+      try { if (recognition) recognition.abort(); } catch { /* 已停止 */ }
+      recognition = null;
+    },
+
+    /** 是否正在收音 */
+    isActive() {
+      return active;
+    },
+
+    /** 目前已辨識的完整句子 */
+    get text() {
+      return acc.text;
+    },
+  };
+}
+
+/**
+ * ★ Step 2「用說的填」：把辨識文字轉成要填入輸入框的內容（純函式）。
+ *
+ * · water：偵測到 cc / ml 數字 → **自動保留容量文字**（例如「喝水 300cc」）
+ * · vault：偵測到金額數字 → 同步回填選填金額欄
+ * · 其他類別：直接帶入解析出的項目名稱
+ * · `preferRaw`：新增藥品名等「原話比較重要」的欄位 → 直接帶入原文
+ *
+ * @param {string} text 辨識到的原文
+ * @param {string} [type] 目前所在類別
+ * @param {{friends?: Array<{name?:string}>, preferRaw?: boolean}} [options]
+ * @returns {{name:string, amount:number|null, unit:string, raw:string, parsed:object}}
+ */
+export function buildDictationFill(text, type = null, options = {}) {
+  const raw = String(text ?? '').trim();
+  const parsed = parseVoiceText(raw, options);
+  let name = parsed.ok && parsed.itemName ? parsed.itemName : raw;
+  let amount = parsed.amount;
+  let unit = parsed.unit;
+
+  if (options.preferRaw) {
+    // ★ 藥品名稱等欄位：保留原話（使用者說什麼就填什麼，可再自行修改）
+    name = raw;
+  } else if (type === 'water') {
+    const cap = extractAmount(raw, 'water');
+    if (cap) {
+      amount = cap.value;
+      unit = cap.unit;
+      const capText = `${cap.value}cc`;
+      // ★ 自動保留容量文字（避免「300cc」被吃掉）
+      if (!name.includes(capText)) name = name ? `${name} ${capText}` : capText;
+    }
+  } else if (type === 'vault') {
+    const money = extractAmount(raw, 'vault');
+    if (money) {
+      amount = money.value;
+      unit = money.unit;
+    }
+  }
+
+  return { name, amount, unit, raw, parsed };
+}
+
+/* ---------------------------------------------------------------------------
    ★ 語音槽位控制器（渲染 + 收音 + 確認卡片）
    ------------------------------------------------------------------------- */
 
@@ -202,9 +544,8 @@ export function mountVoiceSlot(container, handlers = {}) {
     getFriends = async () => [],
   } = handlers;
 
-  let recognition = null;
+  let session = null;
   let state = 'idle';
-  let gotResult = false;
   let destroyed = false;
 
   const root = document.createElement('div');
@@ -245,10 +586,11 @@ export function mountVoiceSlot(container, handlers = {}) {
     root.appendChild(tip);
   }
 
-  /* ---------------- 收音中 ---------------- */
+  /* ---------------- 收音中（狀態 + 即時預覽 + 「我說完了」） ---------------- */
   function renderListening() {
     clear();
     setState('listening');
+
     const status = document.createElement('p');
     status.className = 'voice__status is-listening';
     status.id = 'voice-status';
@@ -257,11 +599,20 @@ export function mountVoiceSlot(container, handlers = {}) {
     status.textContent = VOICE_LISTENING_TEXT;
     root.appendChild(status);
 
+    // ★ 收音過程中即時顯示已辨識的文字預覽
+    const preview = document.createElement('p');
+    preview.className = 'voice__preview';
+    preview.id = 'voice-preview';
+    preview.setAttribute('aria-live', 'polite');
+    preview.textContent = '';
+    root.appendChild(preview);
+
     const stop = document.createElement('button');
     stop.type = 'button';
     stop.className = 'btn btn--soft btn--block';
     stop.id = 'voice-stop-btn';
-    stop.textContent = '⏹ 停止';
+    stop.textContent = VOICE_DONE_TEXT;
+    stop.setAttribute('aria-label', '停止收音（我說完了）');
     stop.addEventListener('click', () => { stopListening(); });
     root.appendChild(stop);
   }
@@ -475,78 +826,55 @@ export function mountVoiceSlot(container, handlers = {}) {
   }
 
   function start() {
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
+    if (destroyed) return;
+    if (!isVoiceSupported()) {
       renderUnsupported();
       return;
     }
-    try {
-      recognition = new Ctor();
-    } catch {
-      renderUnsupported();
-      return;
-    }
-    gotResult = false;
-    recognition.lang = 'zh-TW';
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    recognition.onresult = (event) => {
-      const results = event?.results || [];
-      let text = '';
-      for (let i = 0; i < results.length; i++) {
-        const alt = results[i]?.[0];
-        if (alt?.transcript) text += alt.transcript;
-      }
-      text = text.trim();
-      gotResult = true;
-      if (!text) {
-        renderError(VOICE_NOT_CLEAR_TEXT);
-        return;
-      }
-      handleText(text);
-    };
-
-    recognition.onerror = (event) => {
-      const err = String(event?.error || '');
-      if (err === 'not-allowed' || err === 'service-not-allowed') {
-        renderError(VOICE_DENIED_TEXT);
-      } else if (!gotResult) {
-        renderError(VOICE_NOT_CLEAR_TEXT);
-      }
-    };
-
-    recognition.onend = () => {
-      if (destroyed) return;
-      // 沒有任何結果就結束 → 視為沒聽清楚
-      if (!gotResult && state === 'listening') renderError(VOICE_NOT_CLEAR_TEXT);
-    };
-
-    try {
-      recognition.start();
-      renderListening();
-    } catch {
-      renderError(VOICE_NOT_CLEAR_TEXT);
-    }
+    renderListening();
+    session = createSlowVoiceSession({
+      onPartial: (text) => {
+        const p = document.getElementById('voice-preview');
+        if (p) p.textContent = text ? `聽到：${text}` : '';
+      },
+      onFinal: (text) => {
+        session = null;
+        handleText(text);
+      },
+      onError: (message) => {
+        session = null;
+        renderError(message);
+      },
+      onUnsupported: () => {
+        session = null;
+        renderUnsupported();
+      },
+    });
+    session.start();
   }
 
   function stopListening() {
-    try { recognition?.stop(); } catch { /* 已停止 */ }
-    if (state === 'listening') renderIdle();
+    if (session) {
+      const s = session;
+      session = null;
+      s.stop();
+    }
   }
 
   function reset() {
-    try { recognition?.abort(); } catch { /* 已停止 */ }
-    recognition = null;
-    gotResult = false;
+    if (session) {
+      session.destroy();
+      session = null;
+    }
     if (!destroyed) renderIdle();
   }
 
   function destroy() {
     destroyed = true;
-    try { recognition?.abort(); } catch { /* 已停止 */ }
-    recognition = null;
+    if (session) {
+      session.destroy();
+      session = null;
+    }
     clear();
   }
 
