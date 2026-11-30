@@ -1,14 +1,15 @@
 /* ==========================================================================
-   board-iso.css — 2.5D 等距「無縫浮空島」棋盤
+   board-iso.css — 2.5D 等距「透明浮空建築群」棋盤
    --------------------------------------------------------------------------
-   · 底座 = 內嵌 SVG（草地 / 前左前右懸崖 / 懸空投影）→ 零額外圖片
-   · 建築 <img> pointer-events:none；點擊熱區 = 底層菱形 .iso-tile
-   · 島嶼靜態懸浮（★ 沒有漂浮動畫，避免干擾長者點擊）
-   · 單格菱形寬 W、高 0.55W（依實測 PNG 斜率定死）；觸控寬度下限 48px
+   · ★ 無實體底板：一般瀏覽模式背景完全透明（已放置建築直接懸浮於畫面中）
+   · ★ 編輯專用框線：僅 .is-placing / .is-moving 時顯示 5×5 菱形對齊框
+   · ★ 統一微漂浮：建築圖／等級角標／提醒框同步（iso-float 4s、delay 0）
+   · 25 格菱形熱區（.iso-tile）100% 靜止不動 → 長者點擊不會飄移
    ========================================================================== */
-/* ★ 棋盤容器（浮空島 = 一整塊連貫的等距島嶼） */
+
+/* ★ 棋盤容器（浮空建築群 = 一整塊等距懸浮群） */
 .board.board--iso {
-  position: relative; isolation: isolate; z-index: 1;   /* ★ 島嶼堆疊上下文：NPC(180)/提醒框(200) 全封鎖在島內 */
+  position: relative; isolation: isolate; z-index: 1;   /* ★ 堆疊上下文：NPC(180)/提醒框(200) 全封鎖在棋盤內 */
   display: block;
   width: var(--iso-w, 100%);
   height: var(--iso-h, auto);
@@ -16,17 +17,28 @@
   padding: 0;
   border: none;
   border-radius: 0;
-  background: none;
+  background: none;          /* ★ 完全透明（沒有灰白／草地地板） */
   box-shadow: none;
   overflow: visible;
 }
 
-.iso-stage { position: absolute; inset: 0; isolation: isolate; z-index: 1; }  /* ★ 島內堆疊上下文 → 180/200 不外洩 */
+.iso-stage { position: absolute; inset: 0; isolation: isolate; z-index: 1; }  /* ★ 棋盤內堆疊上下文 → 180/200 不外洩 */
 .iso-layer { position: absolute; inset: 0; }
-.iso-layer--island { z-index: 0; }
-.iso-island { position: absolute; left: 0; top: 0; z-index: 0; }
+.iso-layer--grid { z-index: 0; }
 
-/* ★ 菱形觸控熱區（精準對齊菱形邊界，互不重疊 → 不會誤觸鄰格） */
+/* ★ 編輯模式專用：5×5 菱形對齊框線（一般瀏覽模式完全隱藏 → opacity:0） */
+.iso-grid {
+  position: absolute;
+  left: 0; top: 0;
+  z-index: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.board.is-placing .iso-grid,
+.board.is-moving .iso-grid { opacity: 1; }
+
+/* ★ 菱形觸控熱區（★ 座標與熱區 100% 靜止，絕不加漂浮動畫） */
 .iso-tile {
   position: absolute;
   margin: 0;
@@ -55,12 +67,20 @@
   overflow: visible;          /* ★ 圖片溢出容器，熱區仍只有身體 */
   transform-origin: 50% 90%;
 }
+
+/* ★ 漂浮包裝層：只有「視覺」漂浮，熱區（.iso-tile）完全不動 */
+.iso-building__float {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
 .iso-building__img {
   position: absolute;
   object-fit: contain;
   object-position: bottom center;
   pointer-events: none;          /* ★ 圖片一律不攔截點擊 */
-  filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.22));
+  filter: drop-shadow(0 10px 8px rgba(45, 36, 28, 0.16));   /* ★ 微距懸空投影 */
 }
 .iso-building__emoji {
   position: absolute;
@@ -72,10 +92,21 @@
   pointer-events: none;
 }
 
-/* ★ 等級角標（高對比小膠囊，固定在該格前下緣，不遮住建築主體） */
+/* ★ 統一微漂浮：建築圖 + 等級角標 + 提醒框 → 完全同步（delay 0s），接縫絕不裂開 */
+.iso-float {
+  animation: iso-float 4s ease-in-out infinite;
+  animation-delay: 0s;
+  will-change: transform;
+}
+@keyframes iso-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-6px); }
+}
+
+/* ★ 等級角標（高對比小膠囊；用獨立 translate 屬性 → 不與漂浮動畫的 transform 衝突） */
 .iso-lv {
   position: absolute;
-  transform: translate(-50%, 0);
+  translate: -50% 0;
   padding: 2px 6px;
   border-radius: 999px;
   background: var(--c-ink);
@@ -92,7 +123,7 @@
 /* ★ 建築頭頂進度提醒框（如 1/3；點一下開該類記事 Step 2） */
 .iso-remind {
   position: absolute;
-  transform: translate(-50%, -100%);
+  translate: -50% -100%;
   min-width: 34px;
   min-height: 26px;
   padding: 2px 8px;
@@ -107,7 +138,7 @@
   white-space: nowrap;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
 }
-.iso-remind:active { transform: translate(-50%, -100%) scale(0.92); }
+.iso-remind:active { scale: 0.92; }
 
 /* 放置模式：空地發光菱形（發光跟著菱形走） */
 .board.is-placing .iso-tile--empty {
@@ -116,7 +147,8 @@
 }
 .board.is-placing .iso-building { opacity: 0.6; }
 
-/* 搬家模式：原建築高亮 */
+/* 搬家模式：原建築高亮 + 可互換格位提示 */
+.board.is-moving .iso-tile { background: rgba(180, 101, 63, 0.14); }
 .iso-building.is-moving {
   filter: drop-shadow(0 0 9px rgba(180, 101, 63, 0.95));
   animation: iso-move-glow 1.5s ease-in-out infinite;
@@ -124,6 +156,14 @@
 @keyframes iso-move-glow {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.7; }
+}
+
+/* ★ 編輯模式（放置／搬家）暫停漂浮 → 精準對齊優先 */
+.board.is-placing .iso-float,
+.board.is-moving .iso-float,
+.iso-building.is-moving .iso-float {
+  animation: none;
+  transform: translateY(0);
 }
 
 /* 合併動畫 */
@@ -135,7 +175,24 @@
   100% { transform: scale(1); }
 }
 
-/* ===== ★ 朋友 NPC（疊在浮空島前緣步道；按鈕本身不移動，只有頭像搖擺）===== */
+/* ★ 空城引導（0 棟建築時才出現；放置 ≥ 1 棟即自動隱藏） */
+.iso-empty-guide {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: min(92%, 300px);
+  text-align: center;
+  color: var(--c-ink-soft);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.iso-empty-guide[hidden] { display: none; }
+.iso-empty-guide__shape { width: 100%; height: auto; }
+.iso-empty-guide__text { margin: 0; font-size: var(--fs-note); line-height: 1.35; }
+
+/* ===== ★ 朋友 NPC（疊在棋盤前緣；按鈕本身不移動，只有頭像搖擺）===== */
 .friends.iso-npcs {
   position: absolute;
   inset: 0;
@@ -159,14 +216,14 @@
 }
 /* ★ 名字浮在頭像下方（pointer-events:none → 不影響熱區，也不擋格位） */
 .friends.iso-npcs .friend__name {
-  position: absolute; left: 50%; bottom: -15px; transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: -15px; transform: translate(-50%, 0);
   font-size: 0.66rem; pointer-events: none;
 }
 .friends.iso-npcs .quick__hint {
   position: absolute;
   left: 50%;
   bottom: 1%;
-  transform: translateX(-50%);
+  transform: translate(-50%, 0);
   max-width: 86%;
   padding: 6px 12px;
   border: 2px solid var(--c-line);
@@ -175,4 +232,12 @@
   color: var(--c-ink-soft);
   font-size: var(--fs-note);
   text-align: center;
+}
+
+/* ===== ★ 無障礙：減少動態偏好 → 完全停用漂浮（維持 translateY(0)） ===== */
+@media (prefers-reduced-motion: reduce) {
+  .iso-float {
+    animation: none;
+    transform: translateY(0);
+  }
 }

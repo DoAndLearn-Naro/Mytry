@@ -1294,8 +1294,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v7）',
-    /CACHE_VERSION = 'silver-city-v7'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v8）',
+    /CACHE_VERSION = 'silver-city-v8'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1339,8 +1339,8 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   check('V41', 'css/board-iso.css 存在', isoCss.length > 0);
   const isoLines = isoSrc.split('\n').length;
   const isoCssLines = isoCss.split('\n').length;
-  check('V41', 'board-iso.js 不超過 260 行', isoLines <= 260, `${isoLines} 行`);
-  check('V41', 'board-iso.css 不超過 180 行', isoCssLines <= 180, `${isoCssLines} 行`);
+  check('V41', 'board-iso.js 不超過 300 行（透明底板 + 漂浮 + 編輯框線）', isoLines <= 300, `${isoLines} 行`);
+  check('V41', 'board-iso.css 不超過 260 行', isoCssLines <= 260, `${isoCssLines} 行`);
 
   // ── 2. 等距幾何定死（H = 0.55W，嚴禁 0.50）──
   check('V41', 'H = 0.55 * W（依實測 PNG 斜率定死）', /H_RATIO:\s*0\.55/.test(isoSrc));
@@ -1378,8 +1378,26 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   check('V41', '建築圖片 pointer-events: none（防高樓誤觸）',
     /\.iso-building__img\s*\{[^}]*pointer-events:\s*none/.test(isoCss));
   check('V41', '每格觸控寬度下限 48px', /MIN_W:\s*48/.test(isoSrc) && /min-width:\s*48px/.test(isoCss));
-  check('V41', '★ 浮空島沒有漂浮動畫（靜態懸浮）',
-    !/animation[^;]*float/.test(isoCss) && !/@keyframes[^\n]*float/.test(isoCss));
+  check('V41', '★ 熱區（.iso-tile）沒有漂浮動畫（座標 100% 靜止）',
+    !/\.iso-tile\s*\{[^}]*animation/.test(isoCss) && !/\.iso-tile\s*\{[^}]*transform/.test(isoCss));
+  check('V41', '★ 統一微漂浮動畫 iso-float（translateY(-6px)、4s、infinite、delay 0）',
+    /@keyframes\s+iso-float/.test(isoCss) && /translateY\(-6px\)/.test(isoCss)
+    && /animation:\s*iso-float 4s ease-in-out infinite/.test(isoCss) && /animation-delay:\s*0s/.test(isoCss));
+  check('V41', '★ 建築／角標／提醒框都套用 iso-float（同步漂浮）',
+    /iso-building__float/.test(isoCss) && /iso-lv iso-float/.test(isoSrc) && /iso-remind iso-float/.test(isoSrc));
+  check('V41', '★ 編輯模式（.is-placing / .is-moving）暫停漂浮',
+    /\.board\.is-placing \.iso-float/.test(isoCss) && /\.board\.is-moving \.iso-float/.test(isoCss));
+  check('V41', '★ prefers-reduced-motion 停用漂浮',
+    /prefers-reduced-motion: reduce/.test(isoCss) && /\.iso-float\s*\{[^}]*animation:\s*none/.test(isoCss));
+  check('V41', '★ 建築有柔和懸空投影 drop-shadow',
+    /drop-shadow\(0 10px 8px rgba\(45, 36, 28, 0\.16\)\)/.test(isoCss));
+  check('V41', '★ 已移除實體島嶼底板（無草地／懸崖／底板 SVG）',
+    !/isoCliff/.test(isoSrc) && !/isoCliffA/.test(isoSrc) && !/isoCliffB/.test(isoSrc));
+  check('V41', '★ 編輯框線一般瀏覽模式完全隱藏（opacity:0）',
+    /\.iso-grid\s*\{[^}]*opacity:\s*0/.test(isoCss)
+    && /\.board\.is-placing \.iso-grid/.test(isoCss) && /\.board\.is-moving \.iso-grid/.test(isoCss));
+  check('V41', '★ 空城引導提示存在（0 棟建築時顯示）',
+    /iso-empty-guide/.test(isoSrc) && /iso-empty-guide/.test(isoCss) && /蓋下第一棟建築/.test(isoSrc));
   check('V41', '等級角標 z-index = (r+c)*10 + 4',
     /\(row \+ col\) \* 10 \+ 4/.test(isoSrc));
   check('V41', '提醒框 z-index = 200', /zIndex:\s*'200'/.test(isoSrc));
@@ -1397,7 +1415,11 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   // ── 6. 明信片同步 2.5D ──
   check('V41', 'postcard.js 使用同一套等距投影與底座補償',
     /isoMetrics\(/.test(postcardSrc2) && /isoBuildingBox\(/.test(postcardSrc2)
-    && /getBaseRatio\(/.test(postcardSrc2) && /isoPalette\(/.test(postcardSrc2));
+    && /getBaseRatio\(/.test(postcardSrc2));
+  check('V41', '★ 明信片已移除實心底板／側壁（無底板浮空建築群）',
+    !/drawIsoIsland/.test(postcardSrc2) && !/isoPalette/.test(postcardSrc2));
+  check('V41', '★ 明信片每棟建築有柔和底部陰影',
+    /drawBuildingShadow/.test(postcardSrc2) && /drop|shadow|陰影/.test(postcardSrc2));
   check('V41', 'postcard.js 依 row+col 順序繪製（畫家演算法）',
     /\(a\.row \+ a\.col\) - \(b\.row \+ b\.col\)/.test(postcardSrc2));
   check('V41', '★ 明信片不曝露記帳金額', !/amount/.test(postcardSrc2.replace(/\/\*[\s\S]*?\*\//g, '')));

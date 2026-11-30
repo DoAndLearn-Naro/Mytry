@@ -8,7 +8,7 @@
  * ========================================================================= */
 import { CATEGORIES, getBuilding, getBuildingImagePath, getTheme } from './config.js';
 import {
-  isoMetrics, isoCellCenter, isoBuildingBox, getBaseRatio, isoPalette,
+  isoMetrics, isoBuildingBox, getBaseRatio,
 } from './board-iso.js';
 import { formatHeaderDate, localDateKey } from './date.js';
 import { getActiveTheme, getAllLogs, getAllWarehouse, getGrid } from './storage.js';
@@ -106,53 +106,15 @@ function loadImage(path) {
     img.src = path;
   });
 }
-/** ★ 畫浮空島底座（草地 + 前左／前右懸崖 + 懸空投影）—— 與棋盤同一套等距投影。 */
-function drawIsoIsland(g, m, pal, ox, oy) {
-  const T = { x: m.cx, y: m.topPad };
-  const R = { x: m.cx + 2.5 * m.W, y: m.topPad + 2.5 * m.H };
-  const B = { x: m.cx, y: m.topPad + 5 * m.H };
-  const L = { x: m.cx - 2.5 * m.W, y: m.topPad + 2.5 * m.H };
-  const th = m.cliff;
-  const path = (a, b, c, d) => {
-    g.beginPath();
-    g.moveTo(ox + a.x, oy + a.y);
-    g.lineTo(ox + b.x, oy + b.y);
-    g.lineTo(ox + c.x, oy + c.y);
-    g.lineTo(ox + d.x, oy + d.y);
-    g.closePath();
-  };
-  // 懸空投影（柔和暗色橢圓）
+/** ★ 畫建築底部的柔和陰影（★ 無底板：每棟建築各自懸空，只留柔和落影） */
+function drawBuildingShadow(g, box, ox, oy) {
   g.save();
   g.globalAlpha = 0.16;
-  g.fillStyle = pal.shadow;
+  g.fillStyle = 'rgba(45, 36, 28, 1)';
   g.beginPath();
-  g.ellipse(ox + m.cx, oy + B.y + th + m.W * 0.1, m.W * 1.7, m.W * 0.085, 0, 0, Math.PI * 2);
+  g.ellipse(ox + box.cx, oy + box.bottom - box.imgW * 0.02, box.imgW * 0.30, box.imgW * 0.055, 0, 0, Math.PI * 2);
   g.fill();
   g.restore();
-  // 懸崖（左側較暗、右側較亮 → 立體感）
-  g.fillStyle = pal.cliffB;
-  path(L, B, { x: B.x, y: B.y + th }, { x: L.x, y: L.y + th });
-  g.fill();
-  g.fillStyle = pal.cliffA;
-  path(B, R, { x: R.x, y: R.y + th }, { x: B.x, y: B.y + th });
-  g.fill();
-  // 草地（連成一整片）
-  g.fillStyle = pal.grass;
-  path(T, R, B, L);
-  g.fill();
-  // 5×5 菱形分界線
-  g.globalAlpha = 0.5;
-  g.strokeStyle = pal.line;
-  g.lineWidth = 2;
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 5; col++) {
-      const c = isoCellCenter(m, row, col);
-      path({ x: c.cx, y: c.cy - m.H / 2 }, { x: c.cx + m.W / 2, y: c.cy },
-        { x: c.cx, y: c.cy + m.H / 2 }, { x: c.cx - m.W / 2, y: c.cy });
-      g.stroke();
-    }
-  }
-  g.globalAlpha = 1;
 }
 
 /**
@@ -188,13 +150,11 @@ export async function drawPostcard(canvas, data) {
   g.fillText(`🏗️ 新增 ${data.newBuildings} 棟　⬆️ 升級 ${data.upgraded} 棟`, 990, 345);
   g.textAlign = 'left';
 
-  // ── 2.5D 無縫浮空島城市縮圖（與棋盤同一套等距投影 + 底座補償） ──
+  // ── 2.5D 浮空建築群縮圖（★ 無底板：每棟建築各自懸空 + 柔和落影） ──
   const m = isoMetrics(140);
   const OX = 190;
   const OY = 300;
-  const pal = isoPalette(data.themeId);
   fillRound(g, OX - 46, OY - 30, m.stageW + 92, m.stageH + 60, 28, COLOR.card, COLOR.line);
-  drawIsoIsland(g, m, pal, OX, OY);
 
   // ★ 圖片預載（失敗 → 降級畫 Emoji，永不破圖）
   const cells = data.board.filter((c) => c && Number.isInteger(c.row) && Number.isInteger(c.col))
@@ -209,6 +169,7 @@ export async function drawPostcard(canvas, data) {
     const ratio = getBaseRatio(data.themeId, cell.type, cell.level);
     const box = isoBuildingBox(m, cell.row, cell.col, ratio);
     const img = images.get(`${cell.type}_${cell.level}`);
+    drawBuildingShadow(g, box, OX, OY);   // ★ 每棟建築底部的柔和落影（無底板）
     if (img) {
       g.drawImage(img, OX + box.left, OY + box.top, box.imgW, box.imgW);
     } else {
