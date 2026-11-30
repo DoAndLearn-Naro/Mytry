@@ -1294,8 +1294,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v9）',
-    /CACHE_VERSION = 'silver-city-v9'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v10）',
+    /CACHE_VERSION = 'silver-city-v10'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1534,8 +1534,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v9',
-    /CACHE_VERSION = 'silver-city-v9'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v10',
+    /CACHE_VERSION = 'silver-city-v10'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
