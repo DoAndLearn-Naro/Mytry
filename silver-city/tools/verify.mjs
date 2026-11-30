@@ -1307,8 +1307,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v13）',
-    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v14）',
+    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1329,8 +1329,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
   const dbTouch = newFiles.filter((f) => /indexedDB/.test(read(f)));
   check('V40', '新模組不直接碰 indexedDB', dbTouch.length === 0, dbTouch.join(', '));
 
-  // ── 11. 每個新檔的行數上限（★ postcard.js 因加入 2.5D 浮空島繪圖而放寬到 300） ──
-  const lineLimit = { 'js/postcard.js': 300, 'js/backup.js': 250, 'js/onboarding.js': 250 };
+  // ── 11. 每個新檔的行數上限（★ postcard.js 因加入預覽彈窗＋雙模式排版而放寬到 400） ──
+  const lineLimit = { 'js/postcard.js': 400, 'js/backup.js': 250, 'js/onboarding.js': 250 };
   for (const f of newFiles) {
     const lines = read(f).split('\n').length;
     check('V40', `${f} 不超過 ${lineLimit[f]} 行`, lines <= lineLimit[f], `${lines} 行`);
@@ -1432,11 +1432,40 @@ section('V41 — 2.5D 無縫浮空島棋盤');
     && /getBaseRatio\(/.test(postcardSrc2));
   check('V41', '★ 明信片已移除實心底板／側壁（無底板浮空建築群）',
     !/drawIsoIsland/.test(postcardSrc2) && !/isoPalette/.test(postcardSrc2));
-  check('V41', '★ 明信片每棟建築有柔和底部陰影',
-    /drawBuildingShadow/.test(postcardSrc2) && /drop|shadow|陰影/.test(postcardSrc2));
+  check('V41', '★ 明信片改用離屏 Canvas 統一輪廓落影（★ 已移除逐棟 ellipse 陰影）',
+    !/drawBuildingShadow/.test(postcardSrc2) && !/\.ellipse\(/.test(postcardSrc2)
+    && /shadowColor/.test(postcardSrc2) && /shadowBlur/.test(postcardSrc2)
+    && /createElement\('canvas'\)/.test(postcardSrc2));
   check('V41', 'postcard.js 依 row+col 順序繪製（畫家演算法）',
     /\(a\.row \+ a\.col\) - \(b\.row \+ b\.col\)/.test(postcardSrc2));
   check('V41', '★ 明信片不曝露記帳金額', !/amount/.test(postcardSrc2.replace(/\/\*[\s\S]*?\*\//g, '')));
+
+  // ── 6b. ★ 明信片升級：預覽確認彈窗 ＋ 雙模式排版 ＋ 集中排列演算法 ──
+  check('V41', '★ postcard.js 有純函式 packBuildingsCompact（集中排列）',
+    /export function packBuildingsCompact\(/.test(postcardSrc2));
+  check('V41', '★ 集中排列＝Fisher-Yates 洗牌 ＋ 依距中心平方距離排序 49 格',
+    /Fisher-Yates/.test(postcardSrc2) && /GRID_SIZE/.test(postcardSrc2)
+    && /\(a\.row - mid\) \* \(a\.row - mid\) \+ \(a\.col - mid\) \* \(a\.col - mid\)/.test(postcardSrc2)
+    && /a\.row \+ a\.col\) - \(b\.row \+ b\.col\)/.test(postcardSrc2));
+  check('V41', '★ 明信片有兩種排法常數（依照擺設／集中排列）',
+    /POSTCARD_MODE_ACTUAL = 'actual'/.test(postcardSrc2)
+    && /POSTCARD_MODE_COMPACT = 'compact'/.test(postcardSrc2));
+  check('V41', '★ 集中排列只作用於預覽副本（★ 不寫回 IndexedDB）',
+    /data\.board = packBuildingsCompact\(/.test(postcardSrc2));
+  check('V41', '★ 明信片署名帶入城鎮自訂名稱（cityName）',
+    /getCityName\(\)/.test(postcardSrc2) && /data\.cityName/.test(postcardSrc2)
+    && /銀髮生活城市 · /.test(postcardSrc2));
+  check('V41', '★ index.html 有明信片預覽確認彈窗（預覽圖＋排法列＋分享鍵）',
+    html.includes('id="postcard-modal"') && html.includes('id="postcard-preview"')
+    && html.includes('id="postcard-mode-actual"') && html.includes('id="postcard-mode-compact"')
+    && html.includes('id="postcard-shuffle"') && html.includes('id="postcard-share"')
+    && /依照擺設/.test(html) && /集中排列/.test(html) && /換個排法/.test(html));
+  check('V41', '★ ui.js 已接線預覽彈窗（排法切換／換個排法／分享）',
+    /openPostcardPreview/.test(uiSrc11) && /renderPostcardPreview/.test(uiSrc11)
+    && /setPostcardMode/.test(uiSrc11) && /sharePostcardCanvas/.test(uiSrc11));
+  check('V41', '★ 預覽圖樣式為等比 3:2（width:100% ＋ aspect-ratio）',
+    /aspect-ratio:\s*3\s*\/\s*2/.test(read('css/components.css'))
+    && /postcard__preview/.test(read('css/components.css')));
 }
 
 /* =========================================================================
@@ -1550,8 +1579,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v13',
-    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v14',
+    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
@@ -1669,8 +1698,8 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
     /async function renderCityName\(/.test(uiSrc13) && /await renderCityName\(\);/.test(uiSrc13));
 
   // ── 6. 快取升版 ──
-  check('V43', '★ sw.js CACHE_VERSION = silver-city-v13',
-    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc3));
+  check('V43', '★ sw.js CACHE_VERSION = silver-city-v14',
+    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc3));
 }
 
 /* =========================================================================
@@ -1779,8 +1808,8 @@ section('V44 — 合併拖移 / 平移 Clamp / 選擇合併 / 滿地防死鎖');
     && /id="merge-all"/.test(html4));
 
   // ── 5. 快取升版 ──
-  check('V44', '★ sw.js CACHE_VERSION = silver-city-v13',
-    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc4));
+  check('V44', '★ sw.js CACHE_VERSION = silver-city-v14',
+    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc4));
 }
 
 /* =========================================================================

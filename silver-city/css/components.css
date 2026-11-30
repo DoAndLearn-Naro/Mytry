@@ -307,6 +307,39 @@
 }
 
 /* ==========================================================================
+   ★ 明信片預覽確認彈窗（先看成品 → 選排法 → 再分享／下載）
+   ========================================================================== */
+.postcard__preview {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 2;
+  object-fit: contain;
+  border: 2px solid var(--c-line);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+}
+
+.postcard__modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.postcard__modes .btn {
+  flex: 1 1 140px;
+  min-height: 48px;
+  min-width: 48px;
+}
+
+.postcard__hint {
+  margin: 12px 0 0;
+  font-size: var(--fs-note);
+  line-height: 1.4;
+  color: var(--c-ink-soft);
+}
+
+/* ==========================================================================
    記錄視窗
    ========================================================================== */
 .rec-progress {

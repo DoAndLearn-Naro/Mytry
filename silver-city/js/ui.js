@@ -49,7 +49,7 @@ import {
   mountVoiceSlot, createSlowVoiceSession, buildDictationFill, isVoiceSupported,
   VOICE_UNSUPPORTED_TEXT, VOICE_DONE_TEXT,
 } from './voice.js';
-import { initPostcard, sharePostcard } from './postcard.js';
+import { initPostcard, sharePostcardCanvas, renderPostcardCanvas, POSTCARD_MODE_ACTUAL, POSTCARD_MODE_COMPACT } from './postcard.js';
 import { initBoardIso, ISO } from './board-iso.js';
 import { initBackup, openBackupPage } from './backup.js';
 import { initOnboarding, maybeShowOnboarding, showOnboarding } from './onboarding.js';
@@ -158,6 +158,15 @@ const el = {
   historyStats: $('history-stats'),
   historyList: $('history-list'),
   btnPostcard: $('btn-postcard'),
+
+  // ★ 明信片預覽確認彈窗
+  postcardModal: $('postcard-modal'),
+  postcardPreview: $('postcard-preview'),
+  postcardModeActual: $('postcard-mode-actual'),
+  postcardModeCompact: $('postcard-mode-compact'),
+  postcardShuffle: $('postcard-shuffle'),
+  postcardShare: $('postcard-share'),
+  postcardClose: $('postcard-close'),
 
   // 朋友名單（新增／編輯／刪除）
   friendsModal: $('friends-modal'),
@@ -1949,7 +1958,7 @@ function openMenu() {
 
   const items = [
     { label: '📖 生活紀錄', desc: '看看今天記了什麼', action: async () => { closeModal(el.menuModal); await openHistoryPage(); } },
-    { label: '🖼️ 分享今日明信片', desc: '把今天的城市做成圖片', action: async () => { closeModal(el.menuModal); await sharePostcard(); } },
+    { label: '🖼️ 分享今日明信片', desc: '把今天的城市做成圖片', action: async () => { closeModal(el.menuModal); await openPostcardPreview(el.btnMenu); } },
     { label: '💾 資料備份', desc: '存檔與還原整座城市', action: async () => { closeModal(el.menuModal); openBackupPage(); } },
     { label: '📖 重新看教學', desc: '再看一次使用說明', action: async () => { closeModal(el.menuModal); showOnboarding(); } },
     { label: '🎨 主題館', desc: '換一套城市的樣子', action: async () => { closeModal(el.menuModal); await openThemeGallery(); } },
@@ -1969,6 +1978,44 @@ function openMenu() {
   }
 
   openModal(el.menuModal, null);
+}
+
+/* =========================================================================
+   ★ 明信片預覽確認彈窗（先看成品 → 選排法 → 再分享／下載）
+   ---------------------------------------------------------------------------
+   · 🗺️ 依照擺設：忠實呈現使用者在 7×7 上的實際位置（預設）
+   · 🧩 集中排列：把建築洗牌後聚成緊密對稱的浮空島
+   · 🔀 換個排法：重新洗牌（★ 純預覽計算，IndexedDB 的建築位置完全不變）
+   ========================================================================= */
+const postcardPreviewState = { mode: POSTCARD_MODE_ACTUAL, canvas: null, data: null };
+
+/** 依目前排法重新渲染預覽（★ 只讀資料庫，不寫回） */
+async function renderPostcardPreview() {
+  const mode = postcardPreviewState.mode;
+  const { canvas, data } = await renderPostcardCanvas(
+    mode,
+    mode === POSTCARD_MODE_COMPACT ? Math.random : undefined,
+  );
+  postcardPreviewState.canvas = canvas;
+  postcardPreviewState.data = data;
+  if (el.postcardPreview) el.postcardPreview.src = canvas.toDataURL('image/png');
+  if (el.postcardModeActual) el.postcardModeActual.classList.toggle('is-on', mode === POSTCARD_MODE_ACTUAL);
+  if (el.postcardModeCompact) el.postcardModeCompact.classList.toggle('is-on', mode === POSTCARD_MODE_COMPACT);
+  if (el.postcardShuffle) el.postcardShuffle.hidden = mode !== POSTCARD_MODE_COMPACT;
+}
+
+/** 開啟明信片預覽確認彈窗 */
+async function openPostcardPreview(trigger = null) {
+  postcardPreviewState.mode = POSTCARD_MODE_ACTUAL;
+  await renderPostcardPreview();
+  openModal(el.postcardModal, trigger);
+}
+
+/** 切換排法（🗺️ 依照擺設／🧩 集中排列） */
+async function setPostcardMode(mode) {
+  if (postcardPreviewState.mode === mode) return;
+  postcardPreviewState.mode = mode;
+  await renderPostcardPreview();
 }
 
 /* =========================================================================
@@ -2754,11 +2801,30 @@ export function bindEvents() {
   el.cityNameSave.addEventListener('click', () => { saveCityName().catch(() => {}); });
   el.cityNameCancel.addEventListener('click', () => { sfxTap(); closeModal(el.cityNameModal); });
 
-  // ★ Phase 3 下半：生活紀錄頁頂部的「分享今日明信片」
+  // ★ Phase 3 下半：生活紀錄頁頂部的「分享今日明信片」→ 開啟預覽確認彈窗
   el.btnPostcard.addEventListener('click', () => {
     sfxTap();
-    sharePostcard();
+    openPostcardPreview(el.btnPostcard).catch(() => {});
   });
+
+  // ★ 明信片預覽彈窗：排法切換／換個排法／分享／關閉
+  el.postcardModeActual.addEventListener('click', () => {
+    sfxTap();
+    setPostcardMode(POSTCARD_MODE_ACTUAL).catch(() => {});
+  });
+  el.postcardModeCompact.addEventListener('click', () => {
+    sfxTap();
+    setPostcardMode(POSTCARD_MODE_COMPACT).catch(() => {});
+  });
+  el.postcardShuffle.addEventListener('click', () => {
+    sfxTap();
+    renderPostcardPreview().catch(() => {});
+  });
+  el.postcardShare.addEventListener('click', () => {
+    sfxTap();
+    sharePostcardCanvas(postcardPreviewState.canvas, postcardPreviewState.data);
+  });
+  el.postcardClose.addEventListener('click', () => { sfxTap(); closeModal(el.postcardModal); });
 
   // 記事
   el.noteBack.addEventListener('click', async () => {

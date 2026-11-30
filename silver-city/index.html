@@ -328,6 +328,46 @@
   </div>
 </div>
 
+<!-- ============ 明信片預覽確認 Modal ============ -->
+<div class="modal" id="postcard-modal" role="dialog" aria-modal="true"
+     aria-labelledby="postcard-modal-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="postcard-modal-title">🖼️ 今日明信片</h2>
+      <button class="modal__close" type="button" data-close="postcard-modal"
+              aria-label="關閉明信片預覽">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <img class="postcard__preview" id="postcard-preview"
+           alt="今日明信片預覽圖（3 比 2 橫幅）" />
+      <div class="postcard__modes" role="group" aria-label="明信片排法選擇">
+        <button class="btn btn--step is-on" id="postcard-mode-actual" type="button">
+          🗺️ 依照擺設
+        </button>
+        <button class="btn btn--step" id="postcard-mode-compact" type="button">
+          🧩 集中排列
+        </button>
+        <button class="btn btn--step" id="postcard-shuffle" type="button" hidden>
+          🔀 換個排法
+        </button>
+      </div>
+      <p class="postcard__hint">「依照擺設」＝照您在城市裡的樣子；「集中排列」＝把建築聚成一座緊密小島。</p>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="postcard-share" type="button">
+        📤 分享／儲存明信片
+      </button>
+      <button class="btn btn--ghost btn--block" id="postcard-close" type="button">
+        ❌ 關閉
+      </button>
+    </footer>
+  </div>
+</div>
+
 <!-- ============ 選單 Modal ============ -->
 <div class="modal" id="menu-modal" role="dialog" aria-modal="true"
      aria-labelledby="menu-title" hidden>
