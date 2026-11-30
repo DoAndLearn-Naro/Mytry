@@ -1246,8 +1246,21 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
   check('V40', '★ 新模組沒有引入第三方截圖／轉圖庫', shotOffenders.length === 0, shotOffenders.join(', '));
   check('V40', 'postcard.js 使用原生 <canvas>（getContext 2d）',
     /getContext\('2d'\)/.test(postcardSrc) && /canvas\.width/.test(postcardSrc));
-  check('V40', '明信片尺寸為 1080 × 1350',
-    /POSTCARD_W = 1080/.test(postcardSrc) && /POSTCARD_H = 1350/.test(postcardSrc));
+  check('V40', '明信片尺寸為 1500 × 1000（經典 3:2 橫幅）',
+    /POSTCARD_W = 1500/.test(postcardSrc) && /POSTCARD_H = 1000/.test(postcardSrc));
+
+  // ── 2b. ★ 橫幅實體明信片構圖（紙卡外框／左右分區／向量圖示） ──
+  check('V40', '★ 明信片為厚紙卡（雙細框 ＋ 左｜右直向虛線）',
+    /#FBF6EE/i.test(postcardSrc) && /strokeRect\(28, 28/.test(postcardSrc)
+    && /setLineDash/.test(postcardSrc));
+  check('V40', '★ 左側清單用向量色點（★ 畫布不排 Emoji → 修 iOS 上緣削切）',
+    /arc\(LEFT\.x/.test(postcardSrc) && !/\$\{c\.emoji\}/.test(postcardSrc));
+  check('V40', '★ 明信片已移除 Lv.N 角標（純風景插畫感）',
+    !/drawLevelBadges/.test(postcardSrc) && !/badge/.test(postcardSrc));
+  check('V40', '★ 明信片右上角有向量郵票 ＋ 郵戳',
+    /drawStamp/.test(postcardSrc) && /drawPostmark/.test(postcardSrc));
+  check('V40', '★ 明信片右下角署名 ＋ 完整本地日期（右對齊）',
+    /銀髮生活城市 · /.test(postcardSrc) && /formatFullDate/.test(postcardSrc));
 
   // ── 3. ★ 隱私鐵律：明信片只顯示筆數，不得出現金額或項目明細 ──
   check('V40', '★ postcard.js 完全不讀取金額或項目明細',
@@ -1294,8 +1307,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v10）',
-    /CACHE_VERSION = 'silver-city-v10'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v11）',
+    /CACHE_VERSION = 'silver-city-v11'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1534,8 +1547,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v10',
-    /CACHE_VERSION = 'silver-city-v10'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v11',
+    /CACHE_VERSION = 'silver-city-v11'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }

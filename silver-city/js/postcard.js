@@ -1,8 +1,9 @@
 /**
  * postcard.js — 今日成果明信片（純原生 <canvas>，★ 零第三方套件）
- * 【隱私鐵律】記帳只顯示筆數（例：💰 記帳 2 筆），嚴禁顯示花費數字。
- * 【版面】三段卡片嚴格對齊（cardX=60, cardW=960）；【字型】★ 統一字型堆疊（★ 嚴禁把 Emoji 字型排在最前）。
- * 【繪字】★ 文字與數字一律拼成完整單一字串一次 fillText，不拆段落拼 X 座標。
+ * 【隱私鐵律】記帳只顯示筆數（例：記帳 2 筆），嚴禁顯示花費數字。
+ * 【版面】經典 3:2 橫幅實體明信片（1500 × 1000）：左「今日生活小記」／右「2.5D 浮空城市」。
+ * 【字型】★ 統一字型堆疊（★ 嚴禁把 Emoji 字型排在最前）；文字一律整串一次 fillText。
+ * 【圖示】★ 左側列表一律「向量色點 ＋ 純文字」（★ 畫布上不排 Emoji → 修 iOS Safari 上緣削切）。
  * ========================================================================= */
 import { CATEGORIES, getBuilding, getBuildingImagePath, getTheme } from './config.js';
 import { isoMetrics, isoBuildingBox, getBaseRatio } from './board-iso.js';
@@ -10,27 +11,31 @@ import { localDateKey } from './date.js';
 import { getActiveTheme, getAllLogs, getAllWarehouse, getGrid } from './storage.js';
 import { getCurrentTitle } from './milestones.js';
 
-export const POSTCARD_W = 1080;
-export const POSTCARD_H = 1350;
-/** 暖色調（對應 css/base.css 的 CSS 變數） */
+/** ★ 明信片畫布尺寸（經典 3:2 橫幅） */
+export const POSTCARD_W = 1500;
+export const POSTCARD_H = 1000;
+/** 暖色調（實體明信片：厚紙米白 ＋ 柔和暖棕雙細框） */
 const COLOR = {
-  bg: '#f5f1ee', card: '#fffdfb', ink: '#2f2a26', soft: '#5c524b',
-  brand: '#b4653f', line: '#d9cec6', badge: 'rgba(47,42,38,0.9)', badgeText: '#fffdfb',
+  paper: '#FBF6EE', frame: '#D9CBB8', frameIn: '#E8DEC9', divider: '#DFD3C3',
+  ink: '#3D2E22', soft: '#7A6855', list: '#4A3A2C',
+  stamp: '#E3A76A', stampPanel: '#F7E7D0', stampInk: '#8A5326', postmark: '#8A6B52',
+};
+/** 6 類別色點配色（左側列表用；★ 全為向量純色，不含任何 Emoji） */
+const DOT = {
+  medicine: '#C0643C', water: '#4E8FA8', vault: '#B0862F',
+  garden: '#5C8A3C', social: '#8A5A78', wellness: '#3F7A6A',
 };
 /** ★ 共用字型堆疊（★ 不含任何 Emoji 字型，避免 iOS 數字下沉／字距炸開） */
 const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif';
-/** ★ 三段卡片左右邊界（三段嚴格對齊） */
-const CARD_X = 60;
-const CARD_W = 960;
-const LEFT_X = CARD_X + 40;           // 100（卡片內縮）
-const RIGHT_X = CARD_X + CARD_W - 40; // 980
-const TOP_CARD = { y: 48, h: 192 };
-const CITY_CARD = { y: 268, h: 660 };
-const STAT_CARD = { y: 956, h: 340 };
-/** 建築群繪圖區（x 90..990 / y 340..900） */
-const SCENE = { x: 90, y: 340, w: 900, h: 560 };
-/** 單棟建築最大寬度（避免少數建築放大過頭而模糊） */
-const MAX_BUILDING_W = 240;
+/** 左側「今日生活小記」區（x 72..506） */
+const LEFT = { x: 72, r: 506 };
+/** 建築群繪圖區（x 585..1405 / y 120..815） */
+const SCENE = { x: 585, y: 120, w: 820, h: 695 };
+/** ★ 直向虛線分隔（左右分界 x=538）／右下角署名右對齊座標 */
+const DIVIDER_X = 538;
+const SIGN_X = 1416;
+/** 單棟建築最大寬度（1–4 棟時放大到飽滿；滿城時自動縮小不裁切） */
+const MAX_BUILDING_W = 280;
 const TYPE_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.type, c]));
 const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];   // 星期（本地時間）
 let ctxApi = null;
@@ -45,12 +50,10 @@ function toast(message, kind = '') {
   if (typeof ctxApi?.showToast === 'function') { ctxApi.showToast(message, kind); return; }
   const node = document.getElementById('toast');
   if (!node) return;
-  node.textContent = message;
-  node.className = 'toast' + (kind ? ` is-${kind}` : '');
-  node.hidden = false;
+  node.textContent = message; node.className = 'toast' + (kind ? ` is-${kind}` : ''); node.hidden = false;
 }
 
-/* ------------------------------------------------ 資料收集（★ 只統計筆數） */
+/* ---------------------------------------- 資料收集（★ 只統計筆數，不碰金額） */
 export async function collectPostcardData() {
   const dateKey = localDateKey();
   const counts = {};
@@ -61,8 +64,7 @@ export async function collectPostcardData() {
     counts[log.type] = (counts[log.type] || 0) + 1;
   }
   const categories = CATEGORIES.filter((c) => counts[c.type] > 0).map((c) => ({
-    type: c.type, emoji: c.emoji, name: c.name,
-    label: c.actionLabel,                    // ★ 日常行為簡稱（喝水 / 吃藥 / 記帳 / 運動 / 聊天 / 保健）
+    type: c.type, name: c.name, label: c.actionLabel,   // ★ 日常行為簡稱（喝水 / 吃藥 / 記帳 / 運動 / 聊天 / 保健）
     unit: c.type === 'vault' ? '筆' : '次',   // ★ 記帳只顯示筆數，絕不顯示花費
     count: counts[c.type],
   }));
@@ -71,36 +73,15 @@ export async function collectPostcardData() {
   const themeId = await getActiveTheme(); const theme = getTheme(themeId);
   const title = await getCurrentTitle();
   return {
-    dateKey, dateText: formatPostcardDate(dateKey), categories,
+    dateKey, fullDateText: formatFullDate(dateKey), categories,
     newBuildings: warehouse.filter((w) => isToday(w.grantedAt)).length,
     upgraded: grid.filter((c) => (Number(c.level) || 1) >= 2 && isToday(c.placedAt)).length,
-    themeId, themeName: theme.name, palette: theme.boardPalette || {},
-    titleName: title?.name || '城市新手',
+    themeId, themeName: theme.name, titleName: title?.name || '城市新手',
     board: grid.filter((c) => c && Number.isInteger(c.row) && Number.isInteger(c.col))
       .map((c) => ({ row: c.row, col: c.col, type: c.type, level: Number(c.level) || 1 })),
   };
 }
 
-/* --------------------------------------------------------------- 繪製工具 */
-/** 圓角矩形 */
-function roundRect(g, x, y, w, h, r) {
-  const rr = Math.min(r, w / 2, h / 2); g.beginPath();
-  g.moveTo(x + rr, y);
-  g.arcTo(x + w, y, x + w, y + h, rr);
-  g.arcTo(x + w, y + h, x, y + h, rr);
-  g.arcTo(x, y + h, x, y, rr);
-  g.arcTo(x, y, x + w, y, rr);
-  g.closePath();
-}
-/** 填色（＋描邊）的圓角矩形 */
-function fillRound(g, x, y, w, h, r, fill, stroke, width = 3) {
-  g.fillStyle = fill;
-  roundRect(g, x, y, w, h, r); g.fill();
-  if (!stroke) return;
-  g.strokeStyle = stroke;
-  g.lineWidth = width;
-  g.stroke();
-}
 /** 載入圖片；失敗回傳 null（→ 自動降級畫 Emoji，不會破圖）。路徑一律相對路徑 */
 function loadImage(path) {
   return new Promise((resolve) => {
@@ -111,34 +92,19 @@ function loadImage(path) {
 }
 /** ★ 畫建築底部的柔和陰影（★ 無底板：每棟建築各自懸空，只留柔和落影） */
 function drawBuildingShadow(g, box, ox, oy) {
-  g.save(); g.globalAlpha = 0.16;
-  g.fillStyle = 'rgba(45, 36, 28, 1)';
+  g.save(); g.globalAlpha = 0.16; g.fillStyle = 'rgba(45, 36, 28, 1)';
   g.beginPath();
   g.ellipse(ox + box.cx, oy + box.bottom - box.imgW * 0.02, box.imgW * 0.30, box.imgW * 0.055, 0, 0, Math.PI * 2);
   g.fill(); g.restore();
 }
 /** ★ 組出 ctx.font 字串（★ 永不含前置 Emoji 字型） */
 function fontOf(weight, size) { return `${weight} ${Math.round(size)}px ${FONT_FAMILY}`; }
-/** ★ 明信片精簡日期：11月30日 星期一（依裝置本地時間） */
-function formatPostcardDate(dateKey) {
+/** ★ 完整本地日期：2026年11月30日 星期一（單一字串，避免字距異常） */
+function formatFullDate(dateKey) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateKey || ''));
-  if (!m) return '';  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return `${Number(m[2])}月${Number(m[3])}日 星期${WEEKDAYS[d.getDay()]}`;
-}
-/** ★ 左右兩段文字：完整單一字串各一次 fillText；間距不足自動縮小 → 零重疊（≥40px） */
-function drawPair(g, y, left, leftSize, leftColor, right, rightSize, rightColor) {
-  let ls = leftSize; let rs = rightSize;
-  for (let i = 0; i < 12; i++) {
-    g.font = fontOf('bold', ls); const lw = g.measureText(left).width;
-    g.font = fontOf('normal', rs); const rw = g.measureText(right).width;
-    if ((RIGHT_X - rw) - (LEFT_X + lw) >= 40) break;
-    ls = Math.max(20, ls - 2); rs = Math.max(18, rs - 1);
-  }
-  g.textAlign = 'left'; g.font = fontOf('bold', ls); g.fillStyle = leftColor;
-  g.fillText(left, LEFT_X, y);
-  g.textAlign = 'right'; g.font = fontOf('normal', rs); g.fillStyle = rightColor;
-  g.fillText(right, RIGHT_X, y);
-  g.textAlign = 'left';
+  if (!m) return '';
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return `${m[1]}年${Number(m[2])}月${Number(m[3])}日 星期${WEEKDAYS[d.getDay()]}`;
 }
 /** ★ 依「實際已放置建築群的 Bounding Box」自動適中放大並置中（0 棟 → null） */
 function computeSceneLayout(cells, themeId) {
@@ -148,8 +114,8 @@ function computeSceneLayout(cells, themeId) {
     const items = cells.map((cell) => ({
       cell, box: isoBuildingBox(m, cell.row, cell.col, getBaseRatio(themeId, cell.type, cell.level)),
     }));
-    const xs = items.map((it) => it.box.left); const ys = items.map((it) => it.box.top);
-    const minX = Math.min(...xs); const minY = Math.min(...ys);
+    const minX = Math.min(...items.map((it) => it.box.left));
+    const minY = Math.min(...items.map((it) => it.box.top));
     const maxX = Math.max(...items.map((it) => it.box.left + it.box.imgW));
     const maxY = Math.max(...items.map((it) => it.box.top + it.box.imgW));
     const maxW = Math.max(...items.map((it) => it.box.imgW));
@@ -161,52 +127,52 @@ function computeSceneLayout(cells, themeId) {
     const mid = (lo + hi) / 2; const cand = measure(mid);
     if (fits(cand)) { best = cand; lo = mid; } else hi = mid;
   }
-  return {
-    m: best.m, items: best.items,
-    dx: SCENE.x + (SCENE.w - best.w) / 2 - best.minX,
-    dy: SCENE.y + (SCENE.h - best.h) / 2 - best.minY,
-  };
-}
-/** ★ Lv.N 等級角標：★ 兩階段繪製（所有建築畫完後統一在最上層）→ 100% 不被遮擋 */
-function drawLevelBadges(g, layout) {
-  const placed = [];
-  for (const { cell, box } of layout.items) {
-    const label = `Lv.${cell.level}`;
-    g.font = fontOf('bold', 20);
-    const w = g.measureText(label).width + 18; const h = 26;
-    const cx = layout.dx + box.cx;
-    let cy = layout.dy + box.cy + layout.m.H / 2 + 10;
-    for (let i = 0; i < 4; i++) {
-      const hit = placed.find((p) => Math.abs(p.cx - cx) < (p.w + w) / 2 && Math.abs(p.cy - cy) < (p.h + h) / 2);
-      if (!hit) break;
-      cy = hit.cy - h - 6;   // ★ 與鄰棟角標太近 → 往上微調
-    }
-    placed.push({ cx, cy, w, h });
-    fillRound(g, cx - w / 2, cy - h / 2, w, h, 12, COLOR.badge);
-    g.fillStyle = COLOR.badgeText; g.textAlign = 'center';
-    g.fillText(label, cx, cy);
-    g.textAlign = 'left';
-  }
+  const dx = SCENE.x + (SCENE.w - best.w) / 2 + 16 - best.minX;   // ★ 微靠右居中
+  const dy = SCENE.y + (SCENE.h - best.h) / 2 - best.minY;
+  return { m: best.m, items: best.items, dx, dy };
 }
 
-/* ---------------------------------------------- 主繪製（三段卡片嚴格對齊） */
-/** 把明信片畫到 canvas 上（輸入：canvas + collectPostcardData() 結果；輸出：canvas；副作用：繪圖） */
-export async function drawPostcard(canvas, data) {
-  const g = canvas.getContext('2d');
-  canvas.width = POSTCARD_W; canvas.height = POSTCARD_H;
-  g.fillStyle = COLOR.bg; g.fillRect(0, 0, POSTCARD_W, POSTCARD_H);
-  g.textBaseline = 'middle';   // ★ 統一垂直對齊（修正 iOS 數字下沉）
+/** ★ 厚紙雙細框線（外框 28px 內縮 ＋ 更內一圈細線） ＋ 左｜右直向虛線 */
+function drawPaper(g) {
+  g.strokeStyle = COLOR.frame; g.lineWidth = 2;
+  g.strokeRect(28, 28, POSTCARD_W - 56, POSTCARD_H - 56);
+  g.strokeStyle = COLOR.frameIn; g.lineWidth = 1.5;
+  g.strokeRect(44, 44, POSTCARD_W - 88, POSTCARD_H - 88);
+  g.save(); g.strokeStyle = COLOR.divider; g.lineWidth = 1.5; g.setLineDash([6, 10]);
+  g.beginPath(); g.moveTo(DIVIDER_X, 88); g.lineTo(DIVIDER_X, 912); g.stroke();
+  g.restore();
+}
+/** ★ 左側「今日生活小記」（★ 向量色點 ＋ 純文字；★ 絕不在畫布排 Emoji） */
+function drawLeftColumn(g, data) {
   g.textAlign = 'left';
-  /* ── ① 頂部標題卡（★ 拆成兩列：標題與日期零重疊） ── */
-  fillRound(g, CARD_X, TOP_CARD.y, CARD_W, TOP_CARD.h, 28, COLOR.card, COLOR.line);
-  drawPair(g, TOP_CARD.y + 74, '🏙️ 銀髮生活城市', 44, COLOR.ink, data.dateText, 30, COLOR.soft);
-  drawPair(g, TOP_CARD.y + 148, `🏅 ${data.titleName}`, 34, COLOR.brand, `🎨 ${data.themeName}`, 30, COLOR.soft);
-  /* ── ② 中央城市卡（★ 先畫白卡底框，再把文字畫在卡片內部 → 不會被蓋住） ── */
-  fillRound(g, CARD_X, CITY_CARD.y, CARD_W, CITY_CARD.h, 28, COLOR.card, COLOR.line);
-  drawPair(g, CITY_CARD.y + 52, '🏡 我的生活城市', 36, COLOR.ink, `共 ${(data.board || []).length} 棟建築`, 30, COLOR.soft);
-  /* ── 2.5D 浮空建築群（★ 無底板：每棟懸空 + 柔和落影） ── */
+  g.font = fontOf('bold', 38); g.fillStyle = COLOR.ink; g.fillText('今日生活小記', LEFT.x, 150);
+  g.strokeStyle = COLOR.frame; g.lineWidth = 2;
+  g.beginPath(); g.moveTo(LEFT.x, 182); g.lineTo(LEFT.r, 182); g.stroke();
+  const list = (data.categories || []).slice(0, 6);
+  if (!list.length) {
+    g.font = fontOf('normal', 28); g.fillStyle = COLOR.soft; g.fillText('今天還沒有紀錄，明天再來喔～', LEFT.x, 240);
+  } else {
+    list.forEach((c, i) => {
+      const y = 246 + i * 66;
+      g.fillStyle = DOT[c.type] || COLOR.stampInk;
+      g.beginPath(); g.arc(LEFT.x + 14, y, 10, 0, Math.PI * 2); g.fill();
+      g.font = fontOf('normal', 30); g.fillStyle = COLOR.list;
+      g.fillText(`${c.label || c.name} ${c.count} ${c.unit}`, LEFT.x + 44, y);
+    });
+  }
+  /* ── 左下角精簡摘要（★ 今日建築動態只顯示大於 0 的項目） ── */
+  const sum = [`城市稱號：${data.titleName}`, `目前共 ${(data.board || []).length} 棟`];
+  const dyn = [];
+  if (Number(data.newBuildings) > 0) dyn.push(`新增 ${data.newBuildings} 棟`);
+  if (Number(data.upgraded) > 0) dyn.push(`升級 ${data.upgraded} 棟`);
+  if (dyn.length) sum.push(dyn.join('　'));
+  g.font = fontOf('normal', 24); g.fillStyle = COLOR.soft;
+  sum.forEach((t, i) => g.fillText(t, LEFT.x, 812 + i * 38));
+}
+/** ★ 右側 2.5D 浮空城市風景（★ 依 row+col 畫家順序 ＋ 無底板懸空落影） */
+async function drawCity(g, data) {
   const cells = (data.board || []).filter((c) => c && Number.isInteger(c.row) && Number.isInteger(c.col))
-    .sort((a, b) => (a.row + a.col) - (b.row + b.col));   // ★ 畫家演算法：前排遮後排
+    .sort((a, b) => (a.row + a.col) - (b.row + b.col));
   const images = new Map();
   await Promise.all([...new Set(cells.map((c) => `${c.type}_${c.level}`))].map(async (key) => {
     const [type, level] = key.split('_');
@@ -216,42 +182,75 @@ export async function drawPostcard(canvas, data) {
   if (!layout) {
     g.textAlign = 'center'; g.font = fontOf('normal', 34); g.fillStyle = COLOR.soft;
     g.fillText('今天開始蓋出第一棟建築吧！', SCENE.x + SCENE.w / 2, SCENE.y + SCENE.h / 2);
-    g.textAlign = 'left';
-  } else {
-    // ★ 第一階段：依 row + col 畫完所有建築圖片（圖片 + 落影）
-    for (const { cell, box } of layout.items) {
-      const img = images.get(`${cell.type}_${cell.level}`);
-      drawBuildingShadow(g, box, layout.dx, layout.dy);
-      if (img) {
-        g.drawImage(img, layout.dx + box.left, layout.dy + box.top, box.imgW, box.imgW);
-      } else {
-        g.textAlign = 'center'; g.font = fontOf('normal', Math.round(box.imgW * 0.45)); g.fillStyle = COLOR.ink;
-        g.fillText(getBuilding(cell.type, cell.level)?.emoji || '', layout.dx + box.cx, layout.dy + box.bottom - box.imgW * 0.08);
-        g.textAlign = 'left';
-      }
+    g.textAlign = 'left'; return;
+  }
+  for (const { cell, box } of layout.items) {
+    const img = images.get(`${cell.type}_${cell.level}`);
+    drawBuildingShadow(g, box, layout.dx, layout.dy);
+    if (img) {
+      g.drawImage(img, layout.dx + box.left, layout.dy + box.top, box.imgW, box.imgW);
+    } else {
+      g.textAlign = 'center'; g.font = fontOf('normal', Math.round(box.imgW * 0.45)); g.fillStyle = COLOR.ink;
+      g.fillText(getBuilding(cell.type, cell.level)?.emoji || '', layout.dx + box.cx, layout.dy + box.bottom - box.imgW * 0.08);
+      g.textAlign = 'left';
     }
-    // ★ 第二階段：所有 Lv.N 角標最後統一繪製（100% 完整、不被建築遮擋）
-    drawLevelBadges(g, layout);
   }
-  /* ── ③ 底部統計卡（★ 補上同款白色圓角卡片 → 視覺對稱） ── */
-  fillRound(g, CARD_X, STAT_CARD.y, CARD_W, STAT_CARD.h, 28, COLOR.card, COLOR.line);
-  drawPair(g, STAT_CARD.y + 54, '🌟 今日完成的生活', 34, COLOR.ink,
-    `🏗 新增 ${data.newBuildings} 棟　⬆ 升級 ${data.upgraded} 棟`, 26, COLOR.soft);
-  const list = (data.categories || []).slice(0, 6);
-  if (!list.length) {
-    g.font = fontOf('normal', 30); g.fillStyle = COLOR.soft;
-    g.fillText('今天還沒有完成的生活紀錄，明天再來喔～', LEFT_X, STAT_CARD.y + 132);
-  } else {
-    list.forEach((c, i) => {
-      g.font = fontOf('normal', 32); g.fillStyle = COLOR.ink;
-      const label = c.label || c.name || '';
-      g.fillText(`${c.emoji} ${label} ${c.count} ${c.unit}`, LEFT_X + (i % 2) * 440, STAT_CARD.y + 116 + Math.floor(i / 2) * 68);
-    });
+}
+/** ★ 右上角純向量郵票（齒孔鋸齒邊 ＋ 主題簡稱） */
+function drawStamp(g, data) {
+  const x = 1330; const y = 60; const w = 86; const h = 116;
+  g.fillStyle = COLOR.stamp; g.fillRect(x, y, w, h);
+  g.fillStyle = COLOR.stampPanel; g.fillRect(x + 9, y + 9, w - 18, h - 18);
+  g.fillStyle = COLOR.paper;                      // ★ 齒孔（沿邊緣打孔）
+  const hole = (cx, cy) => { g.beginPath(); g.arc(cx, cy, 3.4, 0, Math.PI * 2); g.fill(); };
+  for (let px = x + 5; px < x + w - 3; px += 9) { hole(px, y); hole(px, y + h); }
+  for (let py = y + 5; py < y + h - 3; py += 9) { hole(x, py); hole(x + w, py); }
+  const chars = Array.from(String(data.themeName || ''));
+  const half = Math.ceil(chars.length / 2);
+  const lines = chars.length <= 2 ? [chars.join('')] : [chars.slice(0, half).join(''), chars.slice(half).join('')];
+  g.fillStyle = COLOR.stampInk; g.textAlign = 'center'; g.font = fontOf('bold', 26);
+  lines.forEach((t, i) => g.fillText(t, x + w / 2, y + h / 2 + (lines.length > 1 ? (i - 0.5) * 36 : 0)));
+  g.textAlign = 'left';
+  drawPostmark(g, 1317, 118, String(data.dateKey || '').slice(0, 4));
+}
+/** ★ 純向量郵戳（微傾斜淡色圓形 ＋ 年份） */
+function drawPostmark(g, cx, cy, year) {
+  g.save();
+  g.translate(cx, cy); g.rotate(-0.21); g.globalAlpha = 0.55;
+  g.strokeStyle = COLOR.postmark;
+  for (const [r, lw] of [[39, 3], [33, 1.5]]) {
+    g.lineWidth = lw; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.stroke();
   }
-  return canvas;
+  g.beginPath(); g.moveTo(-24, 9); g.lineTo(24, 9); g.stroke();
+  g.fillStyle = COLOR.postmark; g.textAlign = 'center';
+  g.font = fontOf('bold', 22); g.fillText(year || '', 0, -19);
+  g.font = fontOf('normal', 13); g.fillText('銀髮城市', 0, 24);
+  g.textAlign = 'left'; g.restore();
+}
+/** ★ 右下角署名與完整日期（右對齊） */
+function drawSignature(g, data) {
+  g.textAlign = 'right'; g.font = fontOf('bold', 34); g.fillStyle = COLOR.ink;
+  g.fillText(`銀髮生活城市 · ${data.themeName}`, SIGN_X, 878);
+  g.font = fontOf('normal', 26); g.fillStyle = COLOR.soft;
+  g.fillText(String(data.fullDateText || ''), SIGN_X, 914);
+  g.textAlign = 'left';
 }
 
-/* --------------------------------------------------------- 產生 / 分享 */
+/** 把明信片畫到 canvas 上（輸入：canvas + collectPostcardData() 結果；輸出：canvas；副作用：繪圖） */
+export async function drawPostcard(canvas, data) {
+  const g = canvas.getContext('2d');
+  canvas.width = POSTCARD_W; canvas.height = POSTCARD_H;
+  g.fillStyle = COLOR.paper; g.fillRect(0, 0, POSTCARD_W, POSTCARD_H);
+  g.textBaseline = 'middle';   // ★ 統一垂直對齊（修正 iOS 數字下沉）
+  g.textAlign = 'left';
+  drawPaper(g);        // 厚紙雙細框 ＋ 左｜右虛線
+  drawLeftColumn(g, data);
+  await drawCity(g, data);
+  drawStamp(g, data);  // ★ 郵票與郵戳疊在風景右上角（實體明信片質感）
+  drawSignature(g, data);
+  return canvas;
+}
+/** 產生明信片（輸入：無；輸出：canvas / blob / data） */
 export async function generatePostcard() {
   const data = await collectPostcardData();
   const canvas = document.createElement('canvas');
@@ -264,9 +263,7 @@ function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url; a.download = filename; a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
+  document.body.appendChild(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 }
 /** 分享今日明信片：優先 navigator.share，不支援則自動下載 PNG（輸入：無；輸出：Blob|null） */
