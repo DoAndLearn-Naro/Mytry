@@ -1,0 +1,8 @@
+# 測試輸出（run-quiet.mjs / Playwright E2E）——不入版控
+.tmp/
+
+# 依賴與建置產物
+node_modules/
+dist/
+.DS_Store
+Thumbs.db

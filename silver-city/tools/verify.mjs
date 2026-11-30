@@ -37,7 +37,7 @@ const exists = (rel) => existsSync(join(ROOT, rel));
 
 /** 遞迴列出某目錄下的檔案（相對路徑） */
 function walk(dir, out = []) {
-  if (!existsSync(dir)) return out;
+  if (!existsSync(join(ROOT, dir))) return out;
   for (const name of readdirSync(join(ROOT, dir))) {
     const rel = `${dir}/${name}`;
     if (statSync(join(ROOT, rel)).isDirectory()) walk(rel, out);
@@ -1216,6 +1216,109 @@ section('V39 — 慢速收音 / 語音填字 / 喝水 cc 快捷');
     /med-setup-dictation/.test(html) && /mountMedSetupDictation/.test(uiSrc9));
   check('V39', '藥品名稱語音填字保留原話（preferRaw）',
     /preferRaw/.test(uiSrc9) && /preferRaw/.test(voiceSrc3));
+}
+
+/* =========================================================================
+   V40 — Phase 3 下半（今日明信片 / JSON 備份還原 / 首次使用導覽）
+   ========================================================================= */
+section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
+{
+  const postcardSrc = read('js/postcard.js');
+  const backupSrc = read('js/backup.js');
+  const onboardSrc = read('js/onboarding.js');
+  const uiSrc10 = read('js/ui.js');
+  const newFiles = ['js/postcard.js', 'js/backup.js', 'js/onboarding.js'];
+
+  // ── 1. 三個新檔案都在 ──
+  check('V40', 'js/postcard.js 存在', exists('js/postcard.js'));
+  check('V40', 'js/backup.js 存在', exists('js/backup.js'));
+  check('V40', 'js/onboarding.js 存在', exists('js/onboarding.js'));
+
+  // ── 2. ★ 禁第三方截圖／轉圖庫（必須原生 canvas） ──
+  const libs3 = ['html2canvas', 'dom-to-image', 'html2image', 'rasterizeHTML'];
+  const shotOffenders = [];
+  for (const f of newFiles) {
+    const s = read(f);
+    for (const lib of libs3) if (s.includes(lib)) shotOffenders.push(`${f}:${lib}`);
+  }
+  check('V40', '★ 新模組沒有引入第三方截圖／轉圖庫', shotOffenders.length === 0, shotOffenders.join(', '));
+  check('V40', 'postcard.js 使用原生 <canvas>（getContext 2d）',
+    /getContext\('2d'\)/.test(postcardSrc) && /canvas\.width/.test(postcardSrc));
+  check('V40', '明信片尺寸為 1080 × 1350',
+    /POSTCARD_W = 1080/.test(postcardSrc) && /POSTCARD_H = 1350/.test(postcardSrc));
+
+  // ── 3. ★ 隱私鐵律：明信片只顯示筆數，不得出現金額或項目明細 ──
+  check('V40', '★ postcard.js 完全不讀取金額或項目明細',
+    !/amount/i.test(postcardSrc) && !/itemName/i.test(postcardSrc));
+  check('V40', '★ 明信片以「筆」為單位呈現記帳', /筆/.test(postcardSrc));
+
+  // ── 4. Emoji Fallback（圖片失敗不破圖） ──
+  check('V40', 'postcard.js 有 Emoji Fallback（圖片失敗不破圖）',
+    /getBuilding/.test(postcardSrc) && /emoji/.test(postcardSrc) && /onerror/.test(postcardSrc));
+
+  // ── 5. 分享：優先 navigator.share，不支援則自動下載 PNG ──
+  check('V40', 'postcard.js 優先 navigator.share，否則自動下載 PNG',
+    /navigator\.share/.test(postcardSrc) && /canShare/.test(postcardSrc)
+    && /createObjectURL/.test(postcardSrc));
+
+  // ── 6. 備份：驗證 → 二次確認 → 單一交易覆蓋 ──
+  check('V40', 'backup.js 驗證 format 與 schemaVersion',
+    /APP\.exportFormat/.test(backupSrc) && /schemaVersion/.test(backupSrc));
+  check('V40', 'backup.js 驗證 8 個 store 齊全',
+    /STORE_ORDER/.test(backupSrc) && /Array\.isArray\(data\.stores\[name\]\)/.test(backupSrc));
+  check('V40', '★ 匯入前先驗證，驗證失敗不改動資料',
+    /const check = validateBackup\(data\)/.test(backupSrc) && /if \(!check\.ok\)/.test(backupSrc));
+  check('V40', '★ 匯入前有大字體二次確認',
+    /匯入會覆蓋目前所有紀錄與城市/.test(backupSrc) && /confirmOverwrite/.test(backupSrc));
+  check('V40', '還原走 storage.importAll（單一交易覆蓋寫入）',
+    /importAll\(data, 'replace'\)/.test(backupSrc));
+  check('V40', '備份檔名為 silver-city-backup-YYYYMMDD.json',
+    /silver-city-backup-/.test(backupSrc) && /\.json/.test(backupSrc));
+
+  // ── 7. 導覽：最多 3 張卡 + onboardingDone ──
+  const obMod = await import(pathToFileURL(join(ROOT, 'js/onboarding.js')).href);
+  check('V40', 'onboarding.js 有最多 3 張引導卡',
+    Array.isArray(obMod.ONBOARDING_CARDS) && obMod.ONBOARDING_CARDS.length === 3,
+    `${obMod.ONBOARDING_CARDS?.length} 張`);
+  check('V40', 'onboarding.js 使用 meta.onboardingDone',
+    /onboardingDone/.test(onboardSrc) && /setMeta\(META_KEY, true\)/.test(onboardSrc));
+  check('V40', '導覽有「跳過」「下一步」「開始使用」',
+    /跳過/.test(onboardSrc) && /下一步/.test(onboardSrc) && /開始使用/.test(onboardSrc));
+  check('V40', '選單有「重新看教學」入口',
+    /重新看教學/.test(uiSrc10) && /showOnboarding/.test(uiSrc10));
+
+  // ── 8. sw.js：3 個新檔納入 CORE_ASSETS + CACHE_VERSION 遞增 ──
+  check('V40', 'sw.js CORE_ASSETS 包含 3 個新模組',
+    swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
+    && swSrc.includes('./js/onboarding.js'));
+  check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v5）',
+    /CACHE_VERSION = 'silver-city-v5'/.test(swSrc));
+  const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
+  check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
+
+  // ── 9. ui.js 接線 ──
+  check('V40', 'ui.js 已初始化三個模組',
+    /initPostcard\(/.test(uiSrc10) && /initBackup\(/.test(uiSrc10) && /initOnboarding\(/.test(uiSrc10));
+  check('V40', 'ui.js 選單有明信片與資料備份入口',
+    /分享今日明信片/.test(uiSrc10) && /資料備份/.test(uiSrc10));
+  check('V40', 'index.html 有「分享今日明信片」按鈕',
+    html.includes('id="btn-postcard"') && /分享今日明信片/.test(html));
+
+  // ── 10. 新檔零根路徑斜線 + 不碰 indexedDB ──
+  const rootSlash = newFiles.filter((f) => {
+    const s = read(f);
+    return /["']\/assets\//.test(s) || /["']\/sw\.js/.test(s) || /["']\/index\.html/.test(s);
+  });
+  check('V40', '新模組零根路徑斜線（資源一律 ./）', rootSlash.length === 0, rootSlash.join(', '));
+  const dbTouch = newFiles.filter((f) => /indexedDB/.test(read(f)));
+  check('V40', '新模組不直接碰 indexedDB', dbTouch.length === 0, dbTouch.join(', '));
+
+  // ── 11. 每個新檔 ≤ 250 行 ──
+  for (const f of newFiles) {
+    const lines = read(f).split('\n').length;
+    check('V40', `${f} 不超過 250 行`, lines <= 250, `${lines} 行`);
+  }
 }
 
 /* =========================================================================

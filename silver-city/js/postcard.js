@@ -1,0 +1,249 @@
+/**
+ * postcard.js — 今日成果明信片（純原生 <canvas>，★ 零第三方套件）
+ * ---------------------------------------------------------------------------
+ * 【隱私鐵律】花費記帳在明信片上**只顯示筆數**（例：💰 記帳 2 筆），嚴禁顯示
+ *   金額或項目明細 → 本模組完全不讀取金額欄位。
+ * 【內容】日期 / 城市稱號 / 主題名稱 / 5×5 城市縮圖（PNG 失敗降級 Emoji）
+ *   / 今日完成類別 / 新增與升級建築摘要。入口：選單 → 🖼️ 分享今日明信片。
+ * ========================================================================= */
+import { CATEGORIES, getBuilding, getBuildingImagePath, getTheme } from './config.js';
+import { formatHeaderDate, localDateKey } from './date.js';
+import { getActiveTheme, getAllLogs, getAllWarehouse, getGrid } from './storage.js';
+import { getCurrentTitle } from './milestones.js';
+
+export const POSTCARD_W = 1080;
+export const POSTCARD_H = 1350;
+/** 暖色調（對應 css/base.css 的 CSS 變數） */
+const COLOR = {
+  bg: '#f5f1ee', card: '#fffdfb', ink: '#2f2a26', soft: '#5c524b',
+  brand: '#b4653f', line: '#d9cec6', badge: 'rgba(47,42,38,0.9)', badgeText: '#fffdfb',
+};
+/** 字體堆疊：Emoji 字體在前、CJK 字體在後 → 瀏覽器逐字回退，兩者都正常 */
+const FONT = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",'
+  + '"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
+const TYPE_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.type, c]));
+let ctxApi = null;
+
+/** 初始化（由 ui.js 接線呼叫） */
+export function initPostcard(ctx = {}) {
+  ctxApi = ctx;
+  return { share: sharePostcard, generate: generatePostcard };
+}
+
+/** toast（優先用注入的） */
+function toast(message, kind = '') {
+  if (typeof ctxApi?.showToast === 'function') { ctxApi.showToast(message, kind); return; }
+  const node = document.getElementById('toast');
+  if (!node) return;
+  node.textContent = message;
+  node.className = 'toast' + (kind ? ` is-${kind}` : '');
+  node.hidden = false;
+}
+
+/* ------------------------------------------------ 資料收集（★ 只統計筆數） */
+/** 收集今日明信片資料 */
+export async function collectPostcardData() {
+  const dateKey = localDateKey();
+  const counts = {};
+  for (const log of await getAllLogs()) {
+    const key = log?.dateKey || localDateKey(new Date(log?.time_stamp || 0));
+    if (key !== dateKey) continue;
+    const cat = TYPE_MAP[log?.type];
+    if (!cat) continue;
+    counts[cat.type] = (counts[cat.type] || 0) + 1;
+  }
+  const categories = CATEGORIES.filter((c) => counts[c.type] > 0)
+    .map((c) => ({ type: c.type, emoji: c.emoji, name: c.name, count: counts[c.type] }));
+  const isToday = (ts) => Boolean(ts) && localDateKey(new Date(ts)) === dateKey;
+  const warehouse = await getAllWarehouse();
+  const grid = await getGrid();
+  const themeId = await getActiveTheme();
+  const theme = getTheme(themeId);
+  const title = await getCurrentTitle();
+  return {
+    dateKey, dateText: formatHeaderDate(dateKey), categories,
+    newBuildings: warehouse.filter((w) => isToday(w.grantedAt)).length,
+    upgraded: grid.filter((c) => (Number(c.level) || 1) >= 2 && isToday(c.placedAt)).length,
+    themeId, themeName: theme.name, palette: theme.boardPalette || {},
+    titleName: title?.name || '城市新手',
+    board: grid.filter((c) => c && Number.isInteger(c.row) && Number.isInteger(c.col))
+      .map((c) => ({ row: c.row, col: c.col, type: c.type, level: Number(c.level) || 1 })),
+  };
+}
+
+/* --------------------------------------------------------------- 繪製工具 */
+/** 圓角矩形 */
+function roundRect(g, x, y, w, h, r) {
+  const rr = Math.min(r, w / 2, h / 2);
+  g.beginPath();
+  g.moveTo(x + rr, y);
+  g.arcTo(x + w, y, x + w, y + h, rr);
+  g.arcTo(x + w, y + h, x, y + h, rr);
+  g.arcTo(x, y + h, x, y, rr);
+  g.arcTo(x, y, x + w, y, rr);
+  g.closePath();
+}
+
+/** 填色（＋描邊）的圓角矩形 */
+function fillRound(g, x, y, w, h, r, fill, stroke, width = 3) {
+  g.fillStyle = fill;
+  roundRect(g, x, y, w, h, r);
+  g.fill();
+  if (!stroke) return;
+  g.strokeStyle = stroke;
+  g.lineWidth = width;
+  g.stroke();
+}
+/** 載入圖片；失敗回傳 null（→ 自動降級畫 Emoji，不會破圖）。路徑一律相對路徑 */
+function loadImage(path) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = path;
+  });
+}
+/** 畫一格（★ 圖片失敗自動降級 Emoji；角落加等級角標） */
+function drawCell(g, x, y, size, cell, img, fill, stroke) {
+  fillRound(g, x + 4, y + 4, size - 8, size - 8, 14, fill, stroke, 2);
+  if (!cell) return;
+  if (img) {
+    const s = 104;
+    g.drawImage(img, x + (size - s) / 2, y + (size - s) / 2 - 8, s, s);
+  } else {
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.font = `78px ${FONT}`;
+    g.fillText(getBuilding(cell.type, cell.level)?.emoji || '🏠', x + size / 2, y + size / 2 - 6);
+    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  }
+  const label = `Lv.${cell.level}`;
+  g.font = `bold 22px ${FONT}`;
+  const tw = g.measureText(label).width;
+  fillRound(g, x + size - 8 - tw - 18, y + size - 8 - 34, tw + 18, 30, 10, COLOR.badge);
+  g.fillStyle = COLOR.badgeText; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(label, x + size - 17 - tw / 2, y + size - 23);
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+}
+
+/**
+ * 把明信片畫到 canvas 上。
+ * @param {HTMLCanvasElement} canvas
+ * @param {object} data collectPostcardData() 的結果
+ */
+export async function drawPostcard(canvas, data) {
+  const g = canvas.getContext('2d');
+  canvas.width = POSTCARD_W;
+  canvas.height = POSTCARD_H;
+  g.fillStyle = COLOR.bg;
+  g.fillRect(0, 0, POSTCARD_W, POSTCARD_H);
+  g.textBaseline = 'alphabetic';
+
+  // ── 標題卡 ──
+  fillRound(g, 60, 60, 960, 210, 28, COLOR.card, COLOR.line);
+  g.fillStyle = COLOR.ink; g.font = `bold 56px ${FONT}`;
+  g.fillText('🏙️ 銀髮生活城市', 110, 145);
+  g.fillStyle = COLOR.brand; g.font = `bold 38px ${FONT}`;
+  g.fillText(`🏅 ${data.titleName}`, 110, 210);
+  g.textAlign = 'right'; g.fillStyle = COLOR.soft;
+  g.font = `34px ${FONT}`;
+  g.fillText(`📅 ${data.dateText}`, 970, 145);
+  g.fillText(`🎨 ${data.themeName}`, 970, 210);
+  g.textAlign = 'left';
+
+  // ── 棋盤標題列 ──
+  g.fillStyle = COLOR.ink; g.font = `bold 34px ${FONT}`;
+  g.fillText('🏙️ 我的城市', 90, 345);
+  g.textAlign = 'right'; g.fillStyle = COLOR.soft;
+  g.font = `30px ${FONT}`;
+  g.fillText(`🏗️ 新增 ${data.newBuildings} 棟　⬆️ 升級 ${data.upgraded} 棟`, 990, 345);
+  g.textAlign = 'left';
+
+  // ── 5×5 城市縮圖 ──
+  const BX = 190, BY = 390, CELL = 140;
+  const pal = data.palette || {};
+  const cellA = pal['--board-cell'] || '#f7fbfd';
+  const cellB = pal['--board-cell-alt'] || '#dde9f1';
+  const lineC = pal['--board-line'] || '#bfd4e1';
+  fillRound(g, BX - 40, BY - 40, CELL * 5 + 80, CELL * 5 + 80, 28, COLOR.card, COLOR.line);
+  const board = new Array(25).fill(null);
+  for (const c of data.board) board[c.row * 5 + c.col] = c;
+  const keys = [...new Set(board.filter(Boolean).map((c) => `${c.type}_${c.level}`))];
+  const images = new Map();
+  await Promise.all(keys.map(async (key) => {
+    const [type, level] = key.split('_');
+    images.set(key, await loadImage(getBuildingImagePath(data.themeId, type, Number(level))));
+  }));
+  for (let i = 0; i < 25; i++) {
+    const row = Math.floor(i / 5);
+    const col = i % 5;
+    const cell = board[i];
+    drawCell(g, BX + col * CELL, BY + row * CELL, CELL, cell,
+      cell ? images.get(`${cell.type}_${cell.level}`) : null,
+      (row + col) % 2 === 0 ? cellA : cellB, lineC);
+  }
+
+  // ── 今日完成的生活（★ 只顯示筆數） ──
+  g.fillStyle = COLOR.ink; g.font = `bold 34px ${FONT}`;
+  g.fillText('🌟 今日完成的生活', 90, 1160);
+  if (!data.categories.length) {
+    g.fillStyle = COLOR.soft; g.font = `32px ${FONT}`;
+    g.fillText('今天還沒有紀錄，明天再來喔～', 90, 1225);
+  } else {
+    data.categories.slice(0, 6).forEach((c, i) => {
+      g.fillStyle = COLOR.ink; g.font = `34px ${FONT}`;
+      g.fillText(`${c.emoji} ${c.name} ${c.count} 筆`, 90 + (i % 2) * 470, 1225 + Math.floor(i / 2) * 58);
+    });
+  }
+  return canvas;
+}
+
+/* --------------------------------------------------------- 產生 / 分享 */
+/** 產生明信片（canvas + PNG blob + dataURL） */
+export async function generatePostcard() {
+  const data = await collectPostcardData();
+  const canvas = document.createElement('canvas');
+  await drawPostcard(canvas, data);
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  return { canvas, blob, dataUrl: canvas.toDataURL('image/png'), data };
+}
+
+/** 觸發瀏覽器下載（純前端，不需後端） */
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename; a.rel = 'noopener';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+}
+
+/**
+ * 分享今日明信片：優先 navigator.share，不支援則自動下載 PNG 並提示使用者。
+ * @returns {Promise<Blob|null>}
+ */
+export async function sharePostcard() {
+  try {
+    const { blob, data } = await generatePostcard();
+    if (!blob) { toast('明信片產生失敗了，請再試一次', 'bad'); return null; }
+    const filename = `silver-city-postcard-${String(data.dateKey).replace(/-/g, '')}.png`;
+    const file = typeof File === 'function'
+      ? new File([blob], filename, { type: 'image/png' }) : null;
+    const canShare = Boolean(file) && navigator.canShare && navigator.canShare({ files: [file] });
+    if (canShare) {
+      try {
+        await navigator.share({ files: [file], title: '我的銀髮生活城市' });
+        toast('明信片分享出去囉！', 'good');
+        return blob;
+      } catch (err) {
+        if (err && err.name === 'AbortError') return blob;   // 使用者取消分享
+      }
+    }
+    downloadBlob(blob, filename);
+    toast('明信片已經下載好了，請從相簿分享喔～', 'good');
+    return blob;
+  } catch (err) {
+    toast('明信片產生失敗了，請再試一次', 'bad');
+    return null;
+  }
+}

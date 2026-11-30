@@ -476,3 +476,41 @@
 .toast[hidden] { display: none; }
 .toast.is-good { background: var(--c-accent); }
 .toast.is-bad  { background: var(--c-warn); }
+
+/* ==========================================================================
+   首次使用導覽（onboarding.js 動態建立的 Modal）
+   ========================================================================== */
+.onboard__card {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 10px 6px 4px;
+  text-align: center;
+}
+.onboard__icon {
+  margin: 0;
+  font-size: 64px;
+  line-height: 1.1;
+}
+.onboard__title {
+  margin: 0;
+  font-size: var(--fs-h2);
+  font-weight: 800;
+  line-height: 1.35;
+  color: var(--c-ink);
+}
+.onboard__body {
+  margin: 0;
+  font-size: var(--fs-body);
+  line-height: 1.65;
+  color: var(--c-ink-soft);
+  white-space: pre-line;      /* ★ 讓換行真的換行 */
+  text-align: center;
+}
+.onboard__dots {
+  margin: 14px 0 0;
+  font-size: var(--fs-note);
+  font-weight: 700;
+  color: var(--c-ink-soft);
+  text-align: center;
+}

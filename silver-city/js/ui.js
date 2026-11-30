@@ -25,6 +25,7 @@ import {
   getCollection, getFriends, putFriend, markWarehousePlaced,
   moveOrSwapBuilding, getMedicineSnooze, setMedicineSnooze, clearMedicineSnooze,
   getProgressByDate, getAllLogs, getAllWarehouse, getGrid,
+  exportAll, importAll,
 } from './storage.js';
 import {
   getTodayProgress, ensureToday, commitRecord, refreshMedicineTarget, setManualTarget,
@@ -48,6 +49,9 @@ import {
   mountVoiceSlot, createSlowVoiceSession, buildDictationFill, isVoiceSupported,
   VOICE_UNSUPPORTED_TEXT, VOICE_DONE_TEXT,
 } from './voice.js';
+import { initPostcard, sharePostcard } from './postcard.js';
+import { initBackup, openBackupPage } from './backup.js';
+import { initOnboarding, maybeShowOnboarding, showOnboarding } from './onboarding.js';
 
 /* ---------------------------------------------------------------------------
    DOM 參考
@@ -137,6 +141,7 @@ const el = {
   historyModal: $('history-modal'),
   historyStats: $('history-stats'),
   historyList: $('history-list'),
+  btnPostcard: $('btn-postcard'),
 
   // 朋友名單（新增／編輯／刪除）
   friendsModal: $('friends-modal'),
@@ -188,6 +193,7 @@ let pendingDedupe = null;      // 防呆確認待寫入的資料
 let pendingNoteBuilding = null;// 零斷點蓋房：剛拿到的建築
 let medDraft = null;           // 藥品方案草稿
 let confirmAction = null;
+let confirmCancelAction = null;
 let friendTalkTimer = null;
 let npcRemindTimer = null;
 let snoozeShown = false;       // 延後提醒是否已彈過
@@ -1972,6 +1978,9 @@ function openMenu() {
 
   const items = [
     { label: '📖 生活紀錄', desc: '看看今天記了什麼', action: async () => { closeModal(el.menuModal); await openHistoryPage(); } },
+    { label: '🖼️ 分享今日明信片', desc: '把今天的城市做成圖片', action: async () => { closeModal(el.menuModal); await sharePostcard(); } },
+    { label: '💾 資料備份', desc: '存檔與還原整座城市', action: async () => { closeModal(el.menuModal); openBackupPage(); } },
+    { label: '📖 重新看教學', desc: '再看一次使用說明', action: async () => { closeModal(el.menuModal); showOnboarding(); } },
     { label: '🎨 主題館', desc: '換一套城市的樣子', action: async () => { closeModal(el.menuModal); await openThemeGallery(); } },
     { label: '🏆 收藏圖鑑', desc: '退休的建築都在這裡', action: async () => { closeModal(el.menuModal); await renderCollection(); openModal(el.collectionModal, null); } },
     { label: '👥 朋友名單', desc: '來陪你聊天的人', action: async () => { closeModal(el.menuModal); await showFriendsList(); } },
@@ -1986,12 +1995,6 @@ function openMenu() {
     btn.addEventListener('click', () => { sfxTap(); item.action(); });
     el.menuList.appendChild(btn);
   }
-
-  // Phase 3 預留入口（先顯示「即將推出」）
-  const soon = document.createElement('p');
-  soon.className = 'menu__soon';
-  soon.textContent = '🕒 即將推出：備份還原、今日明信片';
-  el.menuList.appendChild(soon);
 
   openModal(el.menuModal, null);
 }
@@ -2544,12 +2547,13 @@ async function renderCityTitle() {
 /* =========================================================================
    通用確認視窗
    ========================================================================= */
-function openConfirm({ title, text, okLabel = '✅ 確定', cancelLabel = '❌ 取消', onOk }) {
+export function openConfirm({ title, text, okLabel = '✅ 確定', cancelLabel = '❌ 取消', onOk, onCancel }) {
   el.confirmTitle.textContent = title;
   el.confirmText.textContent = text;
   el.confirmOk.textContent = okLabel;
   el.confirmCancel.textContent = cancelLabel;
   confirmAction = onOk;
+  confirmCancelAction = onCancel;
   openModal(el.confirmModal, null);
 }
 
@@ -2617,6 +2621,12 @@ export function bindEvents() {
   el.btnNote.addEventListener('click', openNoteModal);
   el.btnMenu.addEventListener('click', openMenu);
 
+  // ★ Phase 3 下半：生活紀錄頁頂部的「分享今日明信片」
+  el.btnPostcard.addEventListener('click', () => {
+    sfxTap();
+    sharePostcard();
+  });
+
   // 記事
   el.noteBack.addEventListener('click', async () => {
     sfxTap();
@@ -2656,13 +2666,17 @@ export function bindEvents() {
   el.confirmOk.addEventListener('click', async () => {
     const action = confirmAction;
     confirmAction = null;
+    confirmCancelAction = null;
     closeModal(el.confirmModal);
     if (action) await action();
   });
   el.confirmCancel.addEventListener('click', () => {
+    const action = confirmCancelAction;
     confirmAction = null;
+    confirmCancelAction = null;
     closeModal(el.confirmModal);
     sfxTap();
+    if (action) action();
   });
 
   // 延後提醒
@@ -2724,7 +2738,7 @@ export function bindEvents() {
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
     if (!el.dedupeModal.hidden) { onDedupeCancel(); return; }
-    if (!el.confirmModal.hidden) { confirmAction = null; closeModal(el.confirmModal); return; }
+    if (!el.confirmModal.hidden) { confirmAction = null; confirmCancelAction = null; closeModal(el.confirmModal); return; }
     if (!el.snoozeModal.hidden) { closeModal(el.snoozeModal); return; }
     if (!el.medSetupModal.hidden) { closeModal(el.medSetupModal); return; }
     if (!el.medPickModal?.hidden) { closeModal(el.medPickModal); return; }
@@ -2789,6 +2803,18 @@ export async function init() {
   applyBoardPalette(el.board, getTheme(currentThemeId));
   syncLayout();
 
+  // ★ Phase 3 下半：模組初始化接線（明信片 / 備份還原 / 首次使用導覽）
+  const moduleCtx = {
+    storage: { exportAll, importAll },
+    getState: () => ({ themeId: currentThemeId }),
+    onRestored: async () => { await renderAll(); },
+    showToast: (message, kind) => toast(message, kind),
+    confirm: (options) => openConfirm(options),
+  };
+  initPostcard(moduleCtx);
+  initBackup(moduleCtx);
+  initOnboarding(moduleCtx);
+
   // ★ 延後提醒：檢查是否已到期
   await checkSnooze();
 
@@ -2797,4 +2823,7 @@ export async function init() {
   npcRemindTimer = setInterval(() => { npcRemind().catch(() => {}); }, 10000);
 
   el.boot.classList.add('is-hidden');
+
+  // ★ 首次使用導覽（meta.onboardingDone !== true 才會出現）
+  setTimeout(() => { maybeShowOnboarding().catch(() => {}); }, 350);
 }
