@@ -50,6 +50,7 @@ import {
   VOICE_UNSUPPORTED_TEXT, VOICE_DONE_TEXT,
 } from './voice.js';
 import { initPostcard, sharePostcard } from './postcard.js';
+import { initBoardIso, ISO } from './board-iso.js';
 import { initBackup, openBackupPage } from './backup.js';
 import { initOnboarding, maybeShowOnboarding, showOnboarding } from './onboarding.js';
 
@@ -201,6 +202,27 @@ let friendDraft = null;        // 朋友編輯草稿（新增／修改）
 let voiceController = null;    // 語音槽位控制器（js/voice.js）
 
 /* ---------------------------------------------------------------------------
+   ★ 2.5D 浮空島棋盤控制器（js/board-iso.js）
+   · 純視圖層：ui.js 只提供「資料 + 回呼」，幾何與繪製全在 board-iso.js
+   ------------------------------------------------------------------------- */
+const iso = initBoardIso({
+  boardEl: el.board,
+  getThemeId: () => currentThemeId,
+  getTileInfo: (row, col, cell) => {
+    if (!cell) return { label: `空格（第 ${row + 1} 排 第 ${col + 1} 格）`, name: '' };
+    const displayName = buildingDisplayName(cell.type, cell.level);
+    const category = getCategory(cell.type);
+    return { label: `${displayName}，${category.name}。點一下查看`, name: displayName };
+  },
+  getBuildingImagePath: (type, level) => getBuildingImagePath(currentThemeId, type, level),
+  getBuildingEmoji: (type, level) => getBuilding(type, level).emoji,
+  onTileClick: (row, col, cell) => onCellClick(cell, row * BOARD_SIZE + col),
+  onReminderClick: (type) => { sfxTap(); openNoteStep2(type); },
+  getMovingPos: () => (movingCell ? { row: movingCell.row, col: movingCell.col } : null),
+  getFriendsEl: () => el.friends,
+});
+
+/* ---------------------------------------------------------------------------
    Toast / announce
    ------------------------------------------------------------------------- */
 let toastTimer = null;
@@ -293,22 +315,17 @@ function syncThumbbarHeight() {
   if (h > 0) document.documentElement.style.setProperty('--thumbbar-h', `${h}px`);
 }
 
-/** ★ 5×5 棋盤的最小邊長：5 × 48px 觸控下限 + 間距 + 內距 + 邊框 */
-const MIN_BOARD_SIZE = 5 * 48 + 4 * 6 + 8 * 2 + 2 * 2;   // = 284px
-
-/** ★ 朋友列「展開時」的高度（含 margin-top）—— 收起時要靠它還原 */
-let friendsNaturalH = 0;
+/** ★ 浮空島的最小高度：每格觸控寬度 ≥ 48px（2.5D 斜視：高 = 0.55W） */
+const MIN_BOARD_SIZE = Math.ceil((ISO.TOP_PAD + 5 * ISO.H_RATIO + ISO.BOTTOM_PAD) * ISO.MIN_W);
 
 /**
- * ★ 棋盤等比縮放：把棋盤邊長設定成「容器可用寬／高」中較小的一個。
- * 容器（.city__boardwrap）的高度 = 頂列 + 標題 + 朋友列 + 底部三鍵扣掉後的剩餘高度，
- * 因此 375×667 / 390×844 等常見手機尺寸都能「剛好一屏、零捲動」。
+ * ★ 2.5D 浮空島等比縮放：依「頂列 + 底部三鍵之間的剩餘寬高」計算單格寬度 W。
+ *   W = min(availW / 5.15, availH / 4.25) → 整座島（草地 + 懸崖 + 投影）剛好塞滿，
+ *   因此 375×667 / 390×844 / 320×568 都能「剛好一屏、零捲動、零屋頂截切」。
  *
- * ★ 若剩餘高度連最小棋盤都放不下 → 讓「朋友列」（NPC 是裝飾性的）先讓位，
- *   確保每一格仍是 ≥ 48×48px 的觸控目標（AGENTS.md §2.2）。
- *
- * ★ 高度一律由「.city 容器高度 − 標題 − 橫幅 − 朋友列」算出來，
- *   不依賴棋盤自己的尺寸 → 不會互相影響、沒有回饋迴圈。
+ * ★ 高度一律由「.city 容器高度 − 標題 − 橫幅」算出來，不依賴棋盤自己的尺寸
+ *   → 不會互相影響、沒有回饋迴圈。
+ * ★ 朋友 NPC 改成疊在島上的浮層 → 不再佔用版面高度。
  */
 function fitBoard() {
   const board = el.board;
@@ -331,23 +348,10 @@ function fitBoard() {
     ? banner.offsetHeight + (parseFloat(getComputedStyle(banner).marginTop) || 0)
     : 0;
 
-  const friendsMB = parseFloat(getComputedStyle(el.friends).marginTop) || 0;
-  const compact = el.friends.classList.contains('is-compact');
-  if (!compact) friendsNaturalH = el.friends.offsetHeight + friendsMB;  // 記住展開時的高度
-  const friendsH = compact ? 0 : friendsNaturalH;
-
-  let avail = cityH - headH - bannerH - friendsH;
-
-  if (!compact && avail < MIN_BOARD_SIZE) {
-    el.friends.classList.add('is-compact');     // ★ 朋友列讓位
-    avail = cityH - headH - bannerH;
-  } else if (compact && (cityH - headH - bannerH - friendsNaturalH) >= MIN_BOARD_SIZE) {
-    el.friends.classList.remove('is-compact');
-    avail = cityH - headH - bannerH - friendsNaturalH;
-  }
-
-  const size = Math.floor(Math.max(MIN_BOARD_SIZE, Math.min(w, avail)));
-  document.documentElement.style.setProperty('--board-size', `${size}px`);
+  const avail = Math.max(MIN_BOARD_SIZE, cityH - headH - bannerH);
+  document.documentElement.style.setProperty('--board-size', `${Math.floor(Math.min(w, avail))}px`);
+  // ★ 交給 board-iso.js 算單格寬度並重畫
+  iso.fit(w, avail);
 }
 
 /** 量測版面尺寸（頂列、底部三鍵、棋盤） */
@@ -378,63 +382,6 @@ function buildingDisplayName(type, level) {
   return `${name}（Lv.${level}）`;
 }
 
-/** 建立一顆棋盤格 */
-function buildCell(cell, index) {
-  const node = document.createElement('button');
-  node.type = 'button';
-  node.className = 'cell';
-  node.setAttribute('role', 'gridcell');
-
-  if (!cell) {
-    node.classList.add('cell--empty');
-    node.dataset.index = String(index);
-    const plus = document.createElement('span');
-    plus.className = 'cell__plus';
-    plus.textContent = '＋';
-    node.appendChild(plus);
-    node.setAttribute('aria-label', `空格（第 ${Math.floor(index / 5) + 1} 排 第 ${(index % 5) + 1} 格）`);
-    node.addEventListener('click', () => onCellClick(null, index));
-    return node;
-  }
-
-  const category = getCategory(cell.type);
-  const displayName = buildingDisplayName(cell.type, cell.level);
-
-  node.dataset.row = String(cell.row);
-  node.dataset.col = String(cell.col);
-  if (movingCell && movingCell.row === cell.row && movingCell.col === cell.col) {
-    node.classList.add('is-moving');
-  }
-
-  const emoji = document.createElement('span');
-  emoji.className = 'cell__emoji';
-  emoji.textContent = getBuilding(cell.type, cell.level).emoji;
-  node.appendChild(emoji);
-
-  const img = document.createElement('img');
-  img.className = 'cell__img';
-  img.alt = '';
-  img.loading = 'lazy';
-  img.decoding = 'async';
-  img.draggable = false;
-  img.src = getBuildingImagePath(currentThemeId, cell.type, cell.level);
-  img.addEventListener('load', () => { emoji.style.display = 'none'; });
-  img.addEventListener('error', () => { img.remove(); emoji.style.display = ''; });
-  node.appendChild(img);
-
-  // ★ 等級角標（高對比，小型）
-  const lv = document.createElement('span');
-  lv.className = 'cell__lv';
-  lv.textContent = `Lv.${cell.level}`;
-  node.appendChild(lv);
-
-  node.setAttribute('aria-label', `${displayName}，${category.name}。點一下查看`);
-  // ★ 純顯示名稱另外存一份（彈窗文案用，不可混用 aria-label）
-  node.dataset.name = displayName;
-  node.addEventListener('click', () => onCellClick(cell, index));
-  return node;
-}
-
 /** 點格子（依目前模式分流） */
 function onCellClick(cell, index) {
   // 搬家模式
@@ -455,23 +402,19 @@ function onCellClick(cell, index) {
 }
 
 /**
- * ★ 渲染棋盤（含等級角標與頭頂進度提醒框）。
+ * ★ 渲染棋盤（2.5D 無縫浮空島：幾何與繪製全在 js/board-iso.js）。
  */
 async function renderBoard() {
   const board = await getBoard();
-  el.board.innerHTML = '';
-  for (let i = 0; i < BOARD_SIZE * BOARD_SIZE; i++) {
-    el.board.appendChild(buildCell(board[i], i));
-  }
+  // ★ 建築頭頂進度提醒框（僅一般瀏覽模式）
+  const reminders = await collectReminders(board);
+  iso.setData(board, reminders);
 
   const stats = boardStats(board);
   const candidates = findMergeCandidates(board);
   el.cityMeta.textContent =
     `已蓋 ${stats.filled} / ${stats.total} 棟` +
     (candidates.length ? `　·　可合併 ${candidates.length} 組` : '');
-
-  // ★ 建築頭頂進度提醒框（僅一般瀏覽模式）
-  await renderBuildingReminders(board);
 
   // ★ 底部左鍵：倉庫優先，否則合併
   const pending = await getPendingWarehouse();
@@ -488,20 +431,19 @@ async function renderBoard() {
   el.btnLeft.setAttribute('aria-label',
     pending.length ? `蓋房子，倉庫有 ${pending.length} 棟待放置`
       : (candidates.length ? `合併建築，有 ${candidates.length} 組可以合併` : '合併建築，目前沒有可以合併的'));
-  // ★ 棋盤要依「頂列 + 底部三鍵的剩餘高度」等比縮放
+  // ★ 棋盤要依「頂列 + 底部三鍵的剩餘高度」等比縮放（會重畫整座浮空島）
   fitBoard();
 }
 
 /**
- * ★ 建築頭頂進度提醒框。
+ * ★ 建築頭頂進度提醒框的資料。
  * 對象：今日尚未達標（current_count < target 且 !granted）的類別。
  * 位置：該類別**最高等級**建築上方；同級多棟時取 row 最小、其次 col 最小的那 1 棟。
  */
-async function renderBuildingReminders(board) {
-  // 移除舊的提醒框
-  el.board.querySelectorAll('.cell__remind').forEach((n) => n.remove());
+async function collectReminders(board) {
+  const out = [];
   // 搬家／放置模式 → 不顯示（降躁）
-  if (movingCell || placingItem) return;
+  if (movingCell || placingItem) return out;
 
   const todayKey = localDateKey();
   const rows = await getProgressByDate(todayKey);
@@ -520,22 +462,16 @@ async function renderBuildingReminders(board) {
     if (!cells.length) continue;                   // 棋盤上沒有該類別建築 → 不顯示
 
     const target = cells[0];
-    const node = el.board.querySelector(`[data-row="${target.row}"][data-col="${target.col}"]`);
-    if (!node) continue;
-
-    const badge = document.createElement('button');
-    badge.type = 'button';
-    badge.className = 'cell__remind';
-    badge.textContent = `${p.current_count}/${p.target}`;
-    badge.setAttribute('aria-label',
-      `${category.name}今天已完成 ${p.current_count} 次，共 ${p.target} 次。點一下記錄`);
-    badge.addEventListener('click', (e) => {
-      e.stopPropagation();
-      sfxTap();
-      openNoteStep2(category.type);
+    out.push({
+      type: category.type,
+      name: category.name,
+      current: p.current_count,
+      target: p.target,
+      row: target.row,
+      col: target.col,
     });
-    node.appendChild(badge);
   }
+  return out;
 }
 
 /* =========================================================================
@@ -1848,7 +1784,7 @@ async function renderFriends() {
   // ★ 邊界：名單可以被刪到 0 人 → 安全隱藏 NPC，不報錯
   if (!friends.length) {
     el.friends.hidden = true;
-    fitBoard();
+    iso.layoutNpcs();
     return;
   }
   el.friends.hidden = false;
@@ -1862,7 +1798,7 @@ async function renderFriends() {
     hint.className = 'quick__hint';
     hint.textContent = `多跟朋友聯絡（${socialCount} 次），就會有朋友來找你聊天喔～`;
     el.friends.appendChild(hint);
-    fitBoard();
+    iso.layoutNpcs();
     return;
   }
 
@@ -1885,7 +1821,7 @@ async function renderFriends() {
     el.friends.appendChild(btn);
   }
   // ★ 朋友列高度變了 → 棋盤要重新算
-  fitBoard();
+  iso.layoutNpcs();
 }
 
 /** 點擊朋友 → 說話 */
@@ -2582,7 +2518,7 @@ async function onAutoMerge() {
   }
 
   for (const c of candidates.slice(0, 4)) {
-    const node = el.board.querySelector(`[data-row="${c.a.row}"][data-col="${c.a.col}"]`);
+    const node = el.board.querySelector(`[data-brow="${c.a.row}"][data-bcol="${c.a.col}"]`);
     if (node) node.classList.add('is-merging');
   }
   await new Promise((r) => setTimeout(r, 380));
@@ -2599,7 +2535,7 @@ async function onAutoMerge() {
     announce(`合併了 ${result.merged} 次，${mergedName} 升級了，得到 ${result.coins} 金幣`);
     toast(`合併 ${result.merged} 次！${mergedName} 升級了，得到 ${result.coins} 金幣`, 'good');
     if (last) {
-      const node = el.board.querySelector(`[data-row="${last.row}"][data-col="${last.col}"]`);
+      const node = el.board.querySelector(`[data-brow="${last.row}"][data-bcol="${last.col}"]`);
       if (node) node.classList.add('is-new');
     }
     await afterMilestoneCheck();

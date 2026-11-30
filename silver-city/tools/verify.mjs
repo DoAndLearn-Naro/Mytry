@@ -699,11 +699,12 @@ section('V26 — 建築搬家（零拖曳・支援互換）');
 section('V27 / V28 — 等級角標與提醒框');
 {
   const uiSrc2 = read('js/ui.js');
+  const isoSrc = read('js/board-iso.js');
   const cssAll2 = cssFiles.map(read).join('\n');
-  check('V27', 'ui.js 會建立等級角標', /cell__lv/.test(uiSrc2));
-  check('V27', 'CSS 有高對比等級角標', /\.cell__lv\s*\{[^}]*color:\s*#fff/.test(cssAll2));
+  check('V27', 'board-iso.js 會建立等級角標', /iso-lv/.test(isoSrc));
+  check('V27', 'CSS 有高對比等級角標', /\.iso-lv\s*\{[^}]*color:\s*#fff/.test(cssAll2));
   check('V27', 'AGENTS 有等級角標規定', /等級角標/.test(agents));
-  check('V27', 'ui.js 有建築頭頂進度提醒框', /cell__remind/.test(uiSrc2));
+  check('V27', 'board-iso.js 有建築頭頂進度提醒框', /iso-remind/.test(isoSrc));
   check('V27', '提醒框取「最高等級、同級取 row 最小」的建築',
     /b\.level - a\.level/.test(uiSrc2) && /a\.row - b\.row/.test(uiSrc2));
 
@@ -854,8 +855,9 @@ section('V34 — 彈窗文案不得外洩無障礙操作提示');
     && /function onRetire[\s\S]{0,900}buildingDisplayName/.test(uiSrc4));
 
   // 7. 純顯示名稱另外存一份（data-name），aria-label 與文案分離
-  check('V34', '格子另存純顯示名稱（data-name）', /dataset\.name\s*=/.test(uiSrc4));
-  check('V34', 'CSS 有 .cell__lv 等級角標（不受影響）', /\.cell__lv/.test(cssAll3));
+  check('V34', '格子另存純顯示名稱（data-name）',
+    /dataset\.name\s*=/.test(uiSrc4 + read('js/board-iso.js')));
+  check('V34', 'CSS 有 .iso-lv 等級角標（不受影響）', /\.iso-lv/.test(cssAll3));
 }
 
 /* =========================================================================
@@ -1292,8 +1294,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v5）',
-    /CACHE_VERSION = 'silver-city-v5'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v6）',
+    /CACHE_VERSION = 'silver-city-v6'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1314,11 +1316,91 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
   const dbTouch = newFiles.filter((f) => /indexedDB/.test(read(f)));
   check('V40', '新模組不直接碰 indexedDB', dbTouch.length === 0, dbTouch.join(', '));
 
-  // ── 11. 每個新檔 ≤ 250 行 ──
+  // ── 11. 每個新檔的行數上限（★ postcard.js 因加入 2.5D 浮空島繪圖而放寬到 300） ──
+  const lineLimit = { 'js/postcard.js': 300, 'js/backup.js': 250, 'js/onboarding.js': 250 };
   for (const f of newFiles) {
     const lines = read(f).split('\n').length;
-    check('V40', `${f} 不超過 250 行`, lines <= 250, `${lines} 行`);
+    check('V40', `${f} 不超過 ${lineLimit[f]} 行`, lines <= lineLimit[f], `${lines} 行`);
   }
+}
+
+/* =========================================================================
+   V41 — 2.5D 等距「無縫浮空島」棋盤（純視圖層抽換）
+   ========================================================================= */
+section('V41 — 2.5D 無縫浮空島棋盤');
+{
+  const isoSrc = read('js/board-iso.js');
+  const isoCss = read('css/board-iso.css');
+  const uiSrc11 = read('js/ui.js');
+  const postcardSrc2 = read('js/postcard.js');
+
+  // ── 1. 模組與樣式存在 + 行數上限 ──
+  check('V41', 'js/board-iso.js 存在', isoSrc.length > 0);
+  check('V41', 'css/board-iso.css 存在', isoCss.length > 0);
+  const isoLines = isoSrc.split('\n').length;
+  const isoCssLines = isoCss.split('\n').length;
+  check('V41', 'board-iso.js 不超過 260 行', isoLines <= 260, `${isoLines} 行`);
+  check('V41', 'board-iso.css 不超過 180 行', isoCssLines <= 180, `${isoCssLines} 行`);
+
+  // ── 2. 等距幾何定死（H = 0.55W，嚴禁 0.50）──
+  check('V41', 'H = 0.55 * W（依實測 PNG 斜率定死）', /H_RATIO:\s*0\.55/.test(isoSrc));
+  check('V41', '★ 沒有用 0.50 的斜率', !/H_RATIO:\s*0\.5\b/.test(isoSrc));
+  check('V41', '格位中心 cx = 中 + (col-row)*W/2',
+    /\(col - row\) \* \(m\.W \/ 2\)/.test(isoSrc));
+  check('V41', '格位中心 cy = topPad + (row+col+1)*H/2',
+    /\(row \+ col \+ 1\) \* \(m\.H \/ 2\)/.test(isoSrc));
+  check('V41', '畫家演算法 z-index = (row+col)*10+1',
+    /\(row \+ col\) \* 10 \+ 1/.test(isoSrc));
+  check('V41', 'fitBoard 係數 W = min(availW/5.15, availH/4.25)',
+    /W_FACTOR:\s*5\.15/.test(isoSrc) && /H_FACTOR:\s*4\.25/.test(isoSrc));
+
+  // ── 3. 底座補償表（雙主題 × 6 類 × 4 級）──
+  const isoMod = await import(pathToFileURL(join(ROOT, 'js/board-iso.js')).href);
+  const themes = ['kinmen', 'classic'];
+  const types = ['medicine', 'water', 'vault', 'garden', 'social', 'wellness'];
+  let ratioOk = true;
+  for (const t of themes) {
+    for (const ty of types) {
+      const arr = isoMod.BASE_RATIO?.[t]?.[ty];
+      if (!Array.isArray(arr) || arr.length !== 4 || arr.some((v) => !(v > 0.5 && v < 1))) ratioOk = false;
+    }
+  }
+  check('V41', '底座補償表涵蓋雙主題 × 6 類 × 4 級', ratioOk);
+  check('V41', '未知主題 fallback = 0.86', isoMod.DEFAULT_BASE_RATIO === 0.86);
+  check('V41', '圖片寬度 imgW = (W / ratio) * 1.02',
+    /\(m\.W \/ ratio\) \* 1\.02/.test(isoSrc));
+  check('V41', '圖片底邊對齊 cy + H/2 + imgW * 0.045',
+    /m\.H \/ 2 \+ imgW \* 0\.045/.test(isoSrc));
+
+  // ── 4. 互動與適老化 ──
+  check('V41', '熱區是菱形 clip-path（精準對齊菱形邊界）',
+    /clip-path:\s*polygon\(50% 0%, 100% 50%, 50% 100%, 0% 50%\)/.test(isoCss));
+  check('V41', '建築圖片 pointer-events: none（防高樓誤觸）',
+    /\.iso-building__img\s*\{[^}]*pointer-events:\s*none/.test(isoCss));
+  check('V41', '每格觸控寬度下限 48px', /MIN_W:\s*48/.test(isoSrc) && /min-width:\s*48px/.test(isoCss));
+  check('V41', '★ 浮空島沒有漂浮動畫（靜態懸浮）',
+    !/animation[^;]*float/.test(isoCss) && !/@keyframes[^\n]*float/.test(isoCss));
+  check('V41', '等級角標 z-index = (r+c)*10 + 4',
+    /\(row \+ col\) \* 10 \+ 4/.test(isoSrc));
+  check('V41', '提醒框 z-index = 200', /zIndex:\s*'200'/.test(isoSrc));
+  check('V41', 'NPC 疊層 z-index = 180', /z-index:\s*180/.test(isoCss));
+  check('V41', 'ui.js 透過 ctx 呼叫 board-iso（initBoardIso）',
+    /initBoardIso\(/.test(uiSrc11) && /onTileClick/.test(uiSrc11));
+  check('V41', 'board-iso.js 不碰資料庫（純視圖層）', !/indexedDB/.test(isoSrc));
+  check('V41', 'board-iso.js 零根路徑斜線', !/["']\/assets\//.test(isoSrc));
+
+  // ── 5. PWA 快取 ──
+  check('V41', 'sw.js CORE_ASSETS 含 board-iso.js / board-iso.css',
+    swSrc.includes('./js/board-iso.js') && swSrc.includes('./css/board-iso.css'));
+  check('V41', 'index.html 引入 css/board-iso.css', html.includes('css/board-iso.css'));
+
+  // ── 6. 明信片同步 2.5D ──
+  check('V41', 'postcard.js 使用同一套等距投影與底座補償',
+    /isoMetrics\(/.test(postcardSrc2) && /isoBuildingBox\(/.test(postcardSrc2)
+    && /getBaseRatio\(/.test(postcardSrc2) && /isoPalette\(/.test(postcardSrc2));
+  check('V41', 'postcard.js 依 row+col 順序繪製（畫家演算法）',
+    /\(a\.row \+ a\.col\) - \(b\.row \+ b\.col\)/.test(postcardSrc2));
+  check('V41', '★ 明信片不曝露記帳金額', !/amount/.test(postcardSrc2.replace(/\/\*[\s\S]*?\*\//g, '')));
 }
 
 /* =========================================================================

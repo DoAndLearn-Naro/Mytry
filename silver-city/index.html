@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="css/layout.css" />
 <link rel="stylesheet" href="css/components.css" />
 <link rel="stylesheet" href="css/city.css" />
+<link rel="stylesheet" href="css/board-iso.css" />
 </head>
 <body>
 
@@ -51,14 +52,14 @@
       </div>
 
       <div class="city__boardwrap">
-        <div class="board" id="board" role="grid" aria-label="5×5 城市棋盤"></div>
+        <div class="board" id="board" aria-label="5×5 城市棋盤"></div>
+
+        <!-- 朋友 NPC（疊在浮空島前緣步道；搬家／放置時隱藏） -->
+        <div class="friends iso-npcs" id="friends" aria-label="朋友"></div>
       </div>
 
       <!-- 放置／搬家提示橫幅（位於棋盤下方，不遮住格子） -->
       <div class="city__banner" id="city-banner" hidden></div>
-
-      <!-- 朋友 NPC（漫步 + 點擊關心；搬家／放置時隱藏） -->
-      <div class="friends" id="friends" aria-label="朋友"></div>
     </section>
   </main>
 

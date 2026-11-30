@@ -7,6 +7,9 @@
  *   / 今日完成類別 / 新增與升級建築摘要。入口：選單 → 🖼️ 分享今日明信片。
  * ========================================================================= */
 import { CATEGORIES, getBuilding, getBuildingImagePath, getTheme } from './config.js';
+import {
+  isoMetrics, isoCellCenter, isoBuildingBox, getBaseRatio, isoPalette,
+} from './board-iso.js';
 import { formatHeaderDate, localDateKey } from './date.js';
 import { getActiveTheme, getAllLogs, getAllWarehouse, getGrid } from './storage.js';
 import { getCurrentTitle } from './milestones.js';
@@ -103,26 +106,53 @@ function loadImage(path) {
     img.src = path;
   });
 }
-/** 畫一格（★ 圖片失敗自動降級 Emoji；角落加等級角標） */
-function drawCell(g, x, y, size, cell, img, fill, stroke) {
-  fillRound(g, x + 4, y + 4, size - 8, size - 8, 14, fill, stroke, 2);
-  if (!cell) return;
-  if (img) {
-    const s = 104;
-    g.drawImage(img, x + (size - s) / 2, y + (size - s) / 2 - 8, s, s);
-  } else {
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.font = `78px ${FONT}`;
-    g.fillText(getBuilding(cell.type, cell.level)?.emoji || '🏠', x + size / 2, y + size / 2 - 6);
-    g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+/** ★ 畫浮空島底座（草地 + 前左／前右懸崖 + 懸空投影）—— 與棋盤同一套等距投影。 */
+function drawIsoIsland(g, m, pal, ox, oy) {
+  const T = { x: m.cx, y: m.topPad };
+  const R = { x: m.cx + 2.5 * m.W, y: m.topPad + 2.5 * m.H };
+  const B = { x: m.cx, y: m.topPad + 5 * m.H };
+  const L = { x: m.cx - 2.5 * m.W, y: m.topPad + 2.5 * m.H };
+  const th = m.cliff;
+  const path = (a, b, c, d) => {
+    g.beginPath();
+    g.moveTo(ox + a.x, oy + a.y);
+    g.lineTo(ox + b.x, oy + b.y);
+    g.lineTo(ox + c.x, oy + c.y);
+    g.lineTo(ox + d.x, oy + d.y);
+    g.closePath();
+  };
+  // 懸空投影（柔和暗色橢圓）
+  g.save();
+  g.globalAlpha = 0.16;
+  g.fillStyle = pal.shadow;
+  g.beginPath();
+  g.ellipse(ox + m.cx, oy + B.y + th + m.W * 0.1, m.W * 1.7, m.W * 0.085, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+  // 懸崖（左側較暗、右側較亮 → 立體感）
+  g.fillStyle = pal.cliffB;
+  path(L, B, { x: B.x, y: B.y + th }, { x: L.x, y: L.y + th });
+  g.fill();
+  g.fillStyle = pal.cliffA;
+  path(B, R, { x: R.x, y: R.y + th }, { x: B.x, y: B.y + th });
+  g.fill();
+  // 草地（連成一整片）
+  g.fillStyle = pal.grass;
+  path(T, R, B, L);
+  g.fill();
+  // 5×5 菱形分界線
+  g.globalAlpha = 0.5;
+  g.strokeStyle = pal.line;
+  g.lineWidth = 2;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 5; col++) {
+      const c = isoCellCenter(m, row, col);
+      path({ x: c.cx, y: c.cy - m.H / 2 }, { x: c.cx + m.W / 2, y: c.cy },
+        { x: c.cx, y: c.cy + m.H / 2 }, { x: c.cx - m.W / 2, y: c.cy });
+      g.stroke();
+    }
   }
-  const label = `Lv.${cell.level}`;
-  g.font = `bold 22px ${FONT}`;
-  const tw = g.measureText(label).width;
-  fillRound(g, x + size - 8 - tw - 18, y + size - 8 - 34, tw + 18, 30, 10, COLOR.badge);
-  g.fillStyle = COLOR.badgeText; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(label, x + size - 17 - tw / 2, y + size - 23);
-  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.globalAlpha = 1;
 }
 
 /**
@@ -158,28 +188,48 @@ export async function drawPostcard(canvas, data) {
   g.fillText(`🏗️ 新增 ${data.newBuildings} 棟　⬆️ 升級 ${data.upgraded} 棟`, 990, 345);
   g.textAlign = 'left';
 
-  // ── 5×5 城市縮圖 ──
-  const BX = 190, BY = 390, CELL = 140;
-  const pal = data.palette || {};
-  const cellA = pal['--board-cell'] || '#f7fbfd';
-  const cellB = pal['--board-cell-alt'] || '#dde9f1';
-  const lineC = pal['--board-line'] || '#bfd4e1';
-  fillRound(g, BX - 40, BY - 40, CELL * 5 + 80, CELL * 5 + 80, 28, COLOR.card, COLOR.line);
-  const board = new Array(25).fill(null);
-  for (const c of data.board) board[c.row * 5 + c.col] = c;
-  const keys = [...new Set(board.filter(Boolean).map((c) => `${c.type}_${c.level}`))];
+  // ── 2.5D 無縫浮空島城市縮圖（與棋盤同一套等距投影 + 底座補償） ──
+  const m = isoMetrics(140);
+  const OX = 190;
+  const OY = 300;
+  const pal = isoPalette(data.themeId);
+  fillRound(g, OX - 46, OY - 30, m.stageW + 92, m.stageH + 60, 28, COLOR.card, COLOR.line);
+  drawIsoIsland(g, m, pal, OX, OY);
+
+  // ★ 圖片預載（失敗 → 降級畫 Emoji，永不破圖）
+  const cells = data.board.filter((c) => c && Number.isInteger(c.row) && Number.isInteger(c.col))
+    .sort((a, b) => (a.row + a.col) - (b.row + b.col));   // ★ 畫家演算法：前排遮後排
   const images = new Map();
-  await Promise.all(keys.map(async (key) => {
+  await Promise.all([...new Set(cells.map((c) => `${c.type}_${c.level}`))].map(async (key) => {
     const [type, level] = key.split('_');
     images.set(key, await loadImage(getBuildingImagePath(data.themeId, type, Number(level))));
   }));
-  for (let i = 0; i < 25; i++) {
-    const row = Math.floor(i / 5);
-    const col = i % 5;
-    const cell = board[i];
-    drawCell(g, BX + col * CELL, BY + row * CELL, CELL, cell,
-      cell ? images.get(`${cell.type}_${cell.level}`) : null,
-      (row + col) % 2 === 0 ? cellA : cellB, lineC);
+
+  for (const cell of cells) {
+    const ratio = getBaseRatio(data.themeId, cell.type, cell.level);
+    const box = isoBuildingBox(m, cell.row, cell.col, ratio);
+    const img = images.get(`${cell.type}_${cell.level}`);
+    if (img) {
+      g.drawImage(img, OX + box.left, OY + box.top, box.imgW, box.imgW);
+    } else {
+      g.textAlign = 'center';
+      g.textBaseline = 'alphabetic';
+      g.font = `${Math.round(box.imgW * 0.45)}px ${FONT}`;
+      g.fillStyle = COLOR.ink;
+      g.fillText(getBuilding(cell.type, cell.level)?.emoji || '', OX + box.cx, OY + box.bottom - box.imgW * 0.08);
+      g.textAlign = 'left';
+    }
+    // ★ 等級角標（固定在該格前下緣）
+    const label = `Lv.${cell.level}`;
+    g.font = `bold 20px ${FONT}`;
+    const tw = g.measureText(label).width;
+    fillRound(g, OX + box.cx - tw / 2 - 9, OY + box.cy + m.H / 2 - 2, tw + 18, 26, 12, COLOR.badge);
+    g.fillStyle = COLOR.badgeText;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(label, OX + box.cx, OY + box.cy + m.H / 2 + 11);
+    g.textAlign = 'left';
+    g.textBaseline = 'alphabetic';
   }
 
   // ── 今日完成的生活（★ 只顯示筆數） ──
