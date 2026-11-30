@@ -187,8 +187,10 @@ export function initBoardIso(ctx) {
   }
   /**
    * ★ 邊界鎖定（Clamp）：棋盤永遠不會飛出畫面外，也永遠能拖到四個角落。
-   *   · 內容（舞台 × 縮放）比視窗大 → 可平移範圍 = (內容 - 視窗) / 2
-   *   · 內容比視窗小 → 固定置中（tx / ty = 0），不讓它亂跑
+   *   · **放寬**：即使「內容比視窗小」（縮小到 0.80x ～ 1.0x）仍可順暢拖移
+   *     → 單邊保留約 **2.25 格**的活動空間（padX / padY）
+   *   · hardCap：保底至少留 **1.5 格**寬在視口內 → 整座島絕不會滑出螢幕找不到
+   *   · 只做「合法 Clamp」，**不強制鎖死** tx / ty（保留使用者當前的平移）
    *   （7×7 舞台 × 最高 3.20x 時，四個角落 (0,0)/(0,6)/(6,0)/(6,6) 皆可拖到）
    */
   function clampCamera() {
@@ -196,10 +198,21 @@ export function initBoardIso(ctx) {
     const wrapW = wrap.clientWidth, wrapH = wrap.clientHeight;
     if (!wrapW || !wrapH) return;
     const m = isoMetrics(W);
-    const contentW = m.stageW * cam.scale;
-    const contentH = m.stageH * cam.scale;
-    const maxTx = contentW > wrapW ? (contentW - wrapW) / 2 : 0;
-    const maxTy = contentH > wrapH ? (contentH - wrapH) / 2 : 0;
+    const scale = cam.scale;
+    const contentW = m.stageW * scale;
+    const contentH = m.stageH * scale;
+
+    // ★ 單邊約 2.25 格的活動空間（以「縮放後的格寬 / 格高」為單位）
+    const padX = 2.25 * m.W * scale;
+    const padY = 2.25 * m.H * scale;
+    const rawMaxTx = Math.max(padX, (contentW - wrapW) / 2 + padX * 0.5);
+    const rawMaxTy = Math.max(padY, (contentH - wrapH) / 2 + padY * 0.5);
+    // ★ 保底：至少留 1.5 格在視口內（島嶼不會整座滑出螢幕）
+    const hardCapX = Math.max(0, wrapW / 2 + contentW / 2 - 1.5 * m.W * scale);
+    const hardCapY = Math.max(0, wrapH / 2 + contentH / 2 - 1.5 * m.H * scale);
+    const maxTx = Math.min(rawMaxTx, hardCapX);
+    const maxTy = Math.min(rawMaxTy, hardCapY);
+
     cam.tx = Math.min(maxTx, Math.max(-maxTx, cam.tx));
     cam.ty = Math.min(maxTy, Math.max(-maxTy, cam.ty));
   }
@@ -215,11 +228,28 @@ export function initBoardIso(ctx) {
     applyCamera();
   }
 
-  /* ---------- 手勢：單指拖移 / 雙指捏合 / 滾輪縮放 ---------- */
+  /* ---------- 手勢：單指拖移 / 雙指捏合 / 滾輪縮放 ----------
+   * ★ 所有 Pointer 監聽都掛在「持久外層」（#board-wrap 或 window），
+   *   **絕不**掛在會被 render() 洗掉的內層節點 → 棋盤重繪絕不會解除監聽。
+   * --------------------------------------------------------------- */
   const pointers = new Map();
   let drag = null;
   let pinch = null;
   let suppressClick = false;
+
+  /**
+   * ★ 清掉所有殘留指標狀態。
+   * 幽靈指標（沒收到 pointerup 的舊指標）會讓「單指拖移」被誤判成「雙指捏合」
+   * → 棋盤變成只能縮放、不能拖（**合併之後拖不動**的元凶之一）。
+   */
+  function resetInputState() {
+    pointers.clear();
+    drag = null;
+    pinch = null;
+  }
+  /** 同一個事件只處理一次（#board-wrap 與 window 兩層監聽的去重） */
+  function markHandled(e) { if (e) e.__scHandled = true; }
+  function isHandled(e) { return !!(e && e.__scHandled); }
 
   /** 縮放鈕與提醒框不參與鏡頭手勢 */
   function isUiTarget(e) {
@@ -228,22 +258,30 @@ export function initBoardIso(ctx) {
   }
   function onPointerDown(e) {
     if (!wrap || !W || isUiTarget(e)) return;
+    // ★ 新手勢開始 → 清掉所有殘留（幽靈）指標
+    if (e.isPrimary !== false) pointers.clear();
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (pointers.size === 1) {
-      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, bx: cam.tx, by: cam.ty, moved: false };
-    } else if (pointers.size === 2) {
+    const multi = pointers.size >= 2;
+    if (multi && e.isPrimary === false) {
+      // ★ 第二根手指 → 捏合縮放
       const p = [...pointers.values()];
       pinch = { d0: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), s0: cam.scale };
       drag = null;
+    } else {
+      // ★ 主指標 → 一律走單指拖移（就算 map 內有幽靈指標也不會誤判成捏合）
+      if (multi) pinch = null;
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, bx: cam.tx, by: cam.ty, moved: false };
     }
   }
   function onPointerMove(e) {
+    if (isHandled(e)) return;
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     if (pinch && pointers.size >= 2) {
       const p = [...pointers.values()];
       const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
       if (pinch.d0 > 0) setScale(pinch.s0 * (d / pinch.d0));
+      markHandled(e);
       return;
     }
     if (drag && drag.id === e.pointerId) {
@@ -256,14 +294,17 @@ export function initBoardIso(ctx) {
         applyCamera();
       }
     }
+    markHandled(e);
   }
   function onPointerUp(e) {
+    if (isHandled(e)) return;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
-    if (!drag || drag.id !== e.pointerId) return;
+    if (!drag || drag.id !== e.pointerId) { markHandled(e); return; }
     const dist = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
     const moved = drag.moved || dist >= CAMERA.TAP_SLOP;
     drag = null;
+    markHandled(e);
     if (moved) {
       // ★ 拖移後的殘留 click 一律吞掉（避免誤觸建築／提醒框）
       suppressClick = true;
@@ -273,9 +314,11 @@ export function initBoardIso(ctx) {
     handleTap(e);
   }
   function onPointerCancel(e) {
+    if (isHandled(e)) return;
     pointers.delete(e.pointerId);
     if (pointers.size < 2) pinch = null;
     drag = null;
+    markHandled(e);
   }
   function onWheel(e) {
     if (!wrap || !W || isUiTarget(e)) return;
@@ -324,11 +367,21 @@ export function initBoardIso(ctx) {
   }
 
   if (wrap) {
+    // ★ 監聽一律掛在持久外層（#board-wrap / window）→ 內層重繪絕不解除監聽
     wrap.addEventListener('pointerdown', onPointerDown);
+    wrap.addEventListener('pointermove', onPointerMove);
+    wrap.addEventListener('pointerup', onPointerUp);
+    wrap.addEventListener('pointercancel', onPointerCancel);
     wrap.addEventListener('click', onClickCapture, true);
+    // ★ window 保險層：指標移出 #board-wrap 時仍能追蹤（同一事件只處理一次）
     window.addEventListener('pointermove', onPointerMove);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointercancel', onPointerCancel);
+    // ★ 視窗失焦 / 分頁隱藏 → 清掉殘留指標（避免幽靈指標讓拖移失效）
+    window.addEventListener('blur', resetInputState);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') resetInputState();
+    });
     wrap.addEventListener('wheel', onWheel, { passive: false });
     const zoomBtns = wrap.querySelectorAll('[data-zoom]');
     zoomBtns.forEach((b) => {
@@ -417,6 +470,8 @@ export function initBoardIso(ctx) {
   /** 重畫整座浮空建築群 */
   function render() {
     if (!W) return;
+    // ★ 重繪前清掉過期／失效的指標狀態（不中斷下一次手勢；scale/tx/ty 原樣保留）
+    resetInputState();
     const m = isoMetrics(W);
     boardEl.style.setProperty('--iso-w', `${m.stageW}px`);
     boardEl.style.setProperty('--iso-h', `${m.stageH}px`);
@@ -485,5 +540,11 @@ export function initBoardIso(ctx) {
   cam.scale = defaultScale();
   applyCamera();
 
-  return { setData, render, fit, layoutNpcs, get width() { return W; }, get camera() { return cam; } };
+  return {
+    setData, render, fit, layoutNpcs,
+    /** ★ 清掉殘留指標狀態（彈窗開啟 / 視窗失焦 / 重繪前由外部呼叫） */
+    resetInputState,
+    get width() { return W; },
+    get camera() { return cam; },
+  };
 }

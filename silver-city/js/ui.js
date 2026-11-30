@@ -23,7 +23,7 @@ import { formatHeaderDate, formatCompactDate, formatClock, localDateKey, addDays
 import {
   getProfile, getSettings, updateSettings, getPendingWarehouse, getLogsByType,
   getCollection, getFriends, putFriend, markWarehousePlaced,
-  moveOrSwapBuilding, getMedicineSnooze, setMedicineSnooze, clearMedicineSnooze,
+  moveOrSwapBuilding, mergeOnePair, getMedicineSnooze, setMedicineSnooze, clearMedicineSnooze,
   getProgressByDate, getAllLogs, getAllWarehouse, getGrid,
   exportAll, importAll, getCityName, setCityName,
 } from './storage.js';
@@ -34,7 +34,7 @@ import { checkDuplicate, buildDedupeCopy, shouldCountAfterDedupe } from './dedup
 import { getTopPresets, getMedicationList, saveRegimen } from './presets.js';
 import {
   getBoard, placeBuilding, autoMerge, demolish, retire, boardStats,
-  findMergeCandidates, BOARD_SIZE,
+  findMergeCandidates, findMergeGroups, BOARD_SIZE,
 } from './grid.js';
 import { getThemeState, switchTheme, buyTheme, applyBoardPalette } from './theme.js';
 import { checkMilestones, getCurrentTitle } from './milestones.js';
@@ -144,6 +144,12 @@ const el = {
   warehouseModal: $('warehouse-modal'),
   warehouseList: $('warehouse-list'),
   warehouseHint: $('warehouse-hint'),
+
+  mergeModal: $('merge-modal'),
+  mergeList: $('merge-list'),
+  mergeHint: $('merge-hint'),
+  mergeAll: $('merge-all'),
+  mergeClose: $('merge-close'),
   menuModal: $('menu-modal'),
   menuList: $('menu-list'),
 
@@ -266,6 +272,8 @@ function openModal(node, trigger) {
   if (modalZ > 200) modalZ = 61;
   node.style.zIndex = String(modalZ);
   document.body.style.overflow = 'hidden';
+  // ★ 彈窗開啟 → 清掉棋盤的殘留指標狀態（避免幽靈指標讓拖移失效）
+  if (iso && typeof iso.resetInputState === 'function') iso.resetInputState();
   const first = node.querySelector('button, input, [tabindex]');
   if (first) first.focus({ preventScroll: true });
 }
@@ -425,21 +433,36 @@ async function renderBoard() {
     `已蓋 ${stats.filled} / ${stats.total} 棟` +
     (candidates.length ? `　·　可合併 ${candidates.length} 組` : '');
 
-  // ★ 底部左鍵：倉庫優先，否則合併
+  // ★ 底部左鍵：狀態機（避免 49 格全滿時被「蓋房子(1)」卡死）
+  //   freeSlots > 0 且倉庫有件        → 📦 蓋房子 (N)
+  //   freeSlots === 0 且有可合併組    → 🤝 合併 (M)   ★ 強制切換（騰出空位）
+  //   freeSlots === 0 且無可合併、有件 → 📦 地已滿     ★ 溫和提示如何騰空位
+  //   其餘（倉庫沒件）                → 🤝 合併（有可合併組時高亮並顯示組數）
   const pending = await getPendingWarehouse();
-  if (pending.length) {
-    el.btnLeft.textContent = `📦 蓋房子 (${pending.length})`;
-    el.btnLeft.classList.remove('is-primary');
+  const inventoryCount = pending.length;
+  const mergeableCount = candidates.length;
+  const freeSlots = (BOARD_SIZE * BOARD_SIZE) - stats.filled;
+
+  if (freeSlots > 0 && inventoryCount > 0) {
+    el.btnLeft.textContent = `📦 蓋房子 (${inventoryCount})`;
     el.btnLeft.classList.add('is-primary');
+    el.btnLeft.setAttribute('aria-label', `蓋房子，倉庫有 ${inventoryCount} 棟待放置`);
+  } else if (freeSlots === 0 && mergeableCount > 0) {
+    el.btnLeft.textContent = `🤝 合併 (${mergeableCount})`;
+    el.btnLeft.classList.add('is-primary');
+    el.btnLeft.setAttribute('aria-label', `地已滿，合併 ${mergeableCount} 組建築可以騰出空位`);
+  } else if (freeSlots === 0 && mergeableCount === 0 && inventoryCount > 0) {
+    el.btnLeft.textContent = '📦 地已滿';
+    el.btnLeft.classList.remove('is-primary');
+    el.btnLeft.setAttribute('aria-label', '地已滿，請拆除或退休一棟建築以騰出空位');
   } else {
-    el.btnLeft.textContent = candidates.length
-      ? `🤝 合併 (${candidates.length})`
+    el.btnLeft.textContent = mergeableCount
+      ? `🤝 合併 (${mergeableCount})`
       : '🤝 合併';
-    el.btnLeft.classList.toggle('is-primary', candidates.length > 0);
+    el.btnLeft.classList.toggle('is-primary', mergeableCount > 0);
+    el.btnLeft.setAttribute('aria-label',
+      mergeableCount ? `合併建築，有 ${mergeableCount} 組可以合併` : '合併建築，目前沒有可以合併的');
   }
-  el.btnLeft.setAttribute('aria-label',
-    pending.length ? `蓋房子，倉庫有 ${pending.length} 棟待放置`
-      : (candidates.length ? `合併建築，有 ${candidates.length} 組可以合併` : '合併建築，目前沒有可以合併的'));
   // ★ 棋盤要依「頂列 + 底部三鍵的剩餘高度」等比縮放（會重畫整座浮空島）
   fitBoard();
 }
@@ -2547,20 +2570,130 @@ export function openConfirm({ title, text, okLabel = '✅ 確定', cancelLabel =
 }
 
 /* =========================================================================
-   ★ 底部左鍵（蓋房子 / 合併）
+   ★ 底部左鍵（蓋房子 / 合併 / 地已滿）
    ========================================================================= */
 async function onLeftButton() {
+  const board = await getBoard();
+  const stats = boardStats(board);
   const pending = await getPendingWarehouse();
-  if (pending.length) {
+  const mergeable = findMergeCandidates(board).length;
+  const freeSlots = (BOARD_SIZE * BOARD_SIZE) - stats.filled;
+
+  // ① 有空位且倉庫有件 → 蓋房子
+  if (freeSlots > 0 && pending.length) {
     sfxTap();
     await renderWarehouseList();
     openModal(el.warehouseModal, null);
     return;
   }
-  await onAutoMerge();
+  // ② 地滿但有可合併 → 強制走「選擇合併」（騰出空位）
+  if (freeSlots === 0 && mergeable > 0) {
+    await openMergePicker();
+    return;
+  }
+  // ③ 地滿、無可合併、倉庫有件 → 溫和提示如何騰空位
+  if (freeSlots === 0 && mergeable === 0 && pending.length) {
+    sfxTap();
+    toast('49 格都蓋滿囉！請點任一建築選擇「退休（Lv.4）」或「拆除」騰出空位，就能蓋倉庫裡的建築');
+    return;
+  }
+  // ④ 其餘 → 選擇合併彈窗（方案 B）
+  await openMergePicker();
 }
 
-/** 自動合併 */
+/* =========================================================================
+   ★ 方案 B：選擇合併彈窗（可單組合併 + 全部一鍵合併）
+   ========================================================================= */
+/** 開啟「選擇合併」彈窗；全場沒有可合併建築 → 溫和 Toast 提示 */
+async function openMergePicker() {
+  const board = await getBoard();
+  const groups = findMergeGroups(board);
+  if (!groups.length) {
+    sfxError();
+    toast('目前還沒有相同的建築可以合併喔（2 棟同等級就能升級）');
+    return;
+  }
+  renderMergeList(groups);
+  openModal(el.mergeModal, null);
+}
+
+/** 畫出每一組可合併的建築（縮圖 + 名稱 + 升級預告 + 棟數 + 金幣 + 大按鈕） */
+function renderMergeList(groups) {
+  el.mergeList.replaceChildren();
+  el.mergeHint.hidden = groups.length > 0;
+  for (const g of groups) {
+    const category = getCategory(g.type);
+    const row = document.createElement('div');
+    row.className = 'merge__row';
+
+    // ── 縮圖（PNG 優先、讀取失敗自動退回 Emoji）──
+    const art = document.createElement('div');
+    art.className = 'merge__art';
+    const img = document.createElement('img');
+    Object.assign(img, { className: 'merge__img', alt: '', loading: 'lazy', draggable: false, src: getBuildingImagePath(currentThemeId, g.type, g.level) });
+    const emoji = document.createElement('span');
+    Object.assign(emoji, { className: 'merge__emoji', textContent: getBuilding(g.type, g.level).emoji });
+    img.addEventListener('load', () => { emoji.hidden = true; });
+    img.addEventListener('error', () => { img.remove(); emoji.hidden = false; });
+    art.append(img, emoji);
+
+    // ── 名稱 / 升級預告 / 棟數 / 金幣 ──
+    const info = document.createElement('div');
+    info.className = 'merge__info';
+    const name = document.createElement('p');
+    Object.assign(name, { className: 'merge__name', textContent: buildingDisplayName(g.type, g.level) });
+    const preview = document.createElement('p');
+    Object.assign(preview, { className: 'merge__preview', textContent: `${category.emoji} ${category.name} Lv.${g.level} → Lv.${g.level + 1}` });
+    const count = document.createElement('p');
+    Object.assign(count, { className: 'merge__count', textContent: `場上 ${g.count} 棟　·　可合 ${g.pairs} 組` });
+    const coin = document.createElement('p');
+    Object.assign(coin, { className: 'merge__coin', textContent: `＋${g.gain} 🪙` });
+    info.append(name, preview, count, coin);
+
+    // ── 大按鈕（≥ 48px 高）──
+    const btn = document.createElement('button');
+    Object.assign(btn, { type: 'button', className: 'btn btn--primary merge__btn', textContent: '合併這組' });
+    btn.setAttribute('aria-label', `合併這組：${buildingDisplayName(g.type, g.level)} 升級為 Lv.${g.level + 1}`);
+    btn.addEventListener('click', () => { onMergeOneGroup(g.type, g.level); });
+
+    row.append(art, info, btn);
+    el.mergeList.appendChild(row);
+  }
+}
+
+/** ★ 合併單一組的其中 1 對（原子交易 → 升級 + 發幣 + 釋放 1 格空位） */
+async function onMergeOneGroup(type, level) {
+  const result = await mergeOnePair(type, level);
+  if (!result.ok) {
+    sfxError();
+    toast('這組已經合併完囉');
+    await refreshMergePicker();
+    return;
+  }
+  sfxMerge();
+  vibrate([60, 40, 60]);
+  const name = buildingDisplayName(type, result.level);
+  announce(`合併了 1 組，${name} 升級了，得到 ${result.coins} 金幣`);
+  toast(`合併成功！${name} 升級了，得到 ${result.coins} 金幣`, 'good');
+
+  await renderBoard();          // ★ 即時重繪棋盤
+  await renderTopbar();
+  await afterMilestoneCheck();
+  await refreshMergePicker();
+}
+
+/** 合併後刷新彈窗清單；已無任何可合併組別 → 自動關閉彈窗 */
+async function refreshMergePicker() {
+  const board = await getBoard();
+  const groups = findMergeGroups(board);
+  if (!groups.length) {
+    if (el.mergeModal && !el.mergeModal.hidden) closeModal(el.mergeModal);
+    return;
+  }
+  renderMergeList(groups);
+}
+
+/** 自動合併（全部一鍵合併） */
 async function onAutoMerge() {
   const board = await getBoard();
   const candidates = findMergeCandidates(board);
@@ -2599,6 +2732,8 @@ async function onAutoMerge() {
 
   await renderBoard();
   await renderTopbar();
+  // ★ 彈窗開著時 → 刷新清單（沒有可合併組別就自動關閉）
+  if (el.mergeModal && !el.mergeModal.hidden) await refreshMergePicker();
 }
 
 /* =========================================================================
@@ -2606,9 +2741,13 @@ async function onAutoMerge() {
    ========================================================================= */
 export function bindEvents() {
   // 底部三鍵
-  el.btnLeft.addEventListener('click', onLeftButton);
+  el.btnLeft.addEventListener('click', () => { onLeftButton().catch(() => {}); });
   el.btnNote.addEventListener('click', openNoteModal);
   el.btnMenu.addEventListener('click', openMenu);
+
+  // ★ 選擇合併彈窗（方案 B）
+  el.mergeAll.addEventListener('click', () => { onAutoMerge().catch(() => {}); });
+  el.mergeClose.addEventListener('click', () => { sfxTap(); closeModal(el.mergeModal); });
 
   // ★ 城鎮自訂命名（點主畫面標題 / 命名視窗的儲存與取消）
   el.btnCityName.addEventListener('click', () => { openCityNameModal().catch(() => {}); });
@@ -2713,7 +2852,7 @@ export function bindEvents() {
   for (const modal of [
     el.noteModal, el.medSetupModal, el.buildingModal, el.themeModal,
     el.collectionModal, el.warehouseModal, el.menuModal, el.snoozeModal,
-    el.friendsModal, el.friendEditModal, el.historyModal,
+    el.friendsModal, el.friendEditModal, el.historyModal, el.mergeModal,
   ]) {
     const backdrop = modal.querySelector('.modal__backdrop');
     if (backdrop) backdrop.addEventListener('click', () => closeModal(modal));
@@ -2742,6 +2881,7 @@ export function bindEvents() {
     if (!el.themeModal.hidden) { closeModal(el.themeModal); return; }
     if (!el.collectionModal.hidden) { closeModal(el.collectionModal); return; }
     if (!el.warehouseModal.hidden) { closeModal(el.warehouseModal); return; }
+    if (!el.mergeModal.hidden) { closeModal(el.mergeModal); return; }
     if (!el.menuModal.hidden) { closeModal(el.menuModal); return; }
     if (!el.historyModal.hidden) { closeModal(el.historyModal); return; }
     if (!el.noteModal.hidden) { closeModal(el.noteModal); return; }

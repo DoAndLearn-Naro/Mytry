@@ -16,7 +16,7 @@
  * 完整 schema 見 DATA_SCHEMA.md。
  * ========================================================================= */
 
-import { APP, DEFAULT_THEME_ID, GRID_SIZE } from './config.js';
+import { APP, COIN_RULES, DEFAULT_THEME_ID, GRID_SIZE } from './config.js';
 import { localDateKey } from './date.js';
 
 export const STORES = {
@@ -396,9 +396,70 @@ export async function moveOrSwapBuilding(fromPos, toPos) {
 }
 
 /* ---------------------------------------------------------------------------
+   ★ 合併單一組（原子交易）
+   ------------------------------------------------------------------------- */
+/**
+ * ★ 合併「一組」的其中 1 對建築（方案 B：選擇合併）。
+ *
+ * 規則：同一 (type, level) 的兩棟 → 較早放置的那棟移除、較晚的那棟升一級；
+ *      同時發放金幣（**雙軌**：coins 與 totalCoins 一起加）。
+ *
+ * ★ 全程在**同一個交易**（grid + meta）內完成 → 不會出現「升級了但沒發幣」
+ *   或「發了幣但沒升級」的半套狀態。
+ *
+ * @param {string} type  類別代號（medicine / water / vault / garden / social / wellness）
+ * @param {number} level 目前等級（1～3；Lv.4 不可再合併）
+ * @returns {Promise<{ok:boolean, reason?:string, coins?:number, row?:number, col?:number, level?:number}>}
+ */
+export async function mergeOnePair(type, level) {
+  const lv = Number(level);
+  if (!type || !Number.isInteger(lv) || lv < 1) return { ok: false, reason: 'invalid' };
+
+  return runTx([STORES.GRID, STORES.META], 'readwrite', async (s) => {
+    const p = (request) => new Promise((res, rej) => {
+      request.onsuccess = () => res(request.result);
+      request.onerror = () => rej(request.error);
+    });
+
+    const all = await p(s[STORES.GRID].getAll());
+    const list = all
+      .filter((c) => c && c.type === type && Number(c.level) === lv)
+      .sort((a, b) => (a.placedAt || 0) - (b.placedAt || 0));
+    if (list.length < 2) return { ok: false, reason: 'not-enough' };
+
+    const a = list[0];        // 較早放置 → 移除
+    const b = list[1];        // 較晚放置 → 留下並升級
+    const newLevel = lv + 1;
+
+    await p(s[STORES.GRID].delete([a.row, a.col]));
+    await p(s[STORES.GRID].put({
+      ...b,
+      level: newLevel,
+      mergedCount: (Number(b.mergedCount) || 0) + 1,
+      placedAt: Date.now(),
+    }));
+
+    // ── 金幣（雙軌：coins 與 totalCoins 同時增加）──
+    const cur = await p(s[STORES.META].get('profile'));
+    const raw = cur ? cur.value : {};
+    const profile = {
+      ...DEFAULT_PROFILE,
+      ...raw,
+      totalCoins: Number(raw.totalCoins ?? raw.totalEarned ?? 0) || 0,
+    };
+    delete profile.totalEarned;
+    const gain = Math.max(0, Number(COIN_RULES.merge?.[lv]) || 0);
+    profile.coins = Math.max(0, (Number(profile.coins) || 0) + gain);
+    profile.totalCoins = Math.max(0, (Number(profile.totalCoins) || 0) + gain);
+    await p(s[STORES.META].put({ key: 'profile', value: profile }));
+
+    return { ok: true, coins: gain, row: b.row, col: b.col, type, level: newLevel };
+  });
+}
+
+/* ---------------------------------------------------------------------------
    ★ 延後服藥提醒（Phase 2.5）
    ------------------------------------------------------------------------- */
-
 /** 讀取延後提醒狀態 */
 export async function getMedicineSnooze() {
   const v = await getMeta('medicineSnooze', null);

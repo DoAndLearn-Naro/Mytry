@@ -132,7 +132,7 @@
 
 | 位置 | 鍵 | 行為 |
 |---|---|---|
-| 左 | `📦 蓋房子 (N)`（倉庫有建築時）／否則 `🤝 合併` | 倉庫優先；有可合併建築時合併鍵高亮並顯示組數 |
+| 左 | **狀態機**（`freeSlots = 49 - 已蓋棟數`）：① `freeSlots>0 且倉庫有件` → `📦 蓋房子 (N)`；② `freeSlots=0 且有可合併組` → **強制** `🤝 合併 (M)`（解死鎖）；③ `freeSlots=0 且無可合併但倉庫有件` → `📦 地已滿`（點擊溫和提示）；④ 其餘 → `🤝 合併`（有可合併組時高亮並顯示組數） | 倉庫優先；地滿時**必須**讓使用者走合併騰空位，不得卡死在「蓋房子(1)」 |
 | 中（**最大主視覺**） | `＋ 記事` | 開啟「記事」兩步漸進式彈窗 |
 | 右 | `☰ 選單` | 主題館 / 收藏圖鑑 / 朋友名單 / 音效開關（並預留 Phase 3 的歷史紀錄、備份還原、今日明信片入口） |
 
@@ -155,8 +155,31 @@
 | **內容內距** | 只有**內容**保留內距：頂列 `8px 14px`、城市標題列 `0 14px`、鄰居步道 `margin 0 14px`、底部三鍵列 `10px 14px`（電腦寬螢幕按鈕列可居中限寬，背景仍全幅） |
 | **鏡頭倍率** | 手機（≤500px）預設 **1.60x**、桌機預設 **1.15x**；範圍 **0.80x ～ 3.20x**；單擊 `＋`／`－` 每次 **0.30x**；`↺` 歸位預設倍率並置中 |
 | **fitBoard 係數** | `W = Math.min(availW / 7.15, availH / 5.25)`（等距斜率 `H = 0.55W` 與 `BASE_RATIO` 不變） |
-| **平移邊界鎖定** | 內容（舞台 × 倍率）比視窗大 → 可平移範圍 `= (內容 - 視窗) / 2`；比視窗小 → 固定置中。**四個角落 `(0,0)`／`(0,6)`／`(6,0)`／`(6,6)` 在 3.20x 時皆可拖進畫面**，且棋盤不會飛出畫面外 |
+| **平移邊界鎖定（V44 放寬）** | `padX = 2.25 × W × scale`、`padY = 2.25 × H × scale`；`rawMaxTx = max(padX, (stageW×scale − wrapW)/2 + padX×0.5)`；`hardCapX = max(0, wrapW/2 + (stageW×scale)/2 − 1.5×W×scale)`（保底留 1.5 格在視口內）；`maxTx = min(rawMaxTx, hardCapX)`（垂直同理）。**縮小到 0.80x～1.0x 仍可單邊拖約 2.25 格**，不再鎖死 `tx = 0`；**四個角落 `(0,0)`／`(0,6)`／`(6,0)`／`(6,6)` 在 3.20x 時皆可拖進畫面**，且棋盤不會飛出畫面外 |
 | **城鎮命名** | `meta.profile.cityName`（選填，上限 12 字、自動 `trim()`；留空 = 預設「我的城市」）。兩個入口：① 直接點主畫面城市標題（顯示 `{cityName || 我的城市} ✏️`）；② `☰ 選單 → ✏️ 幫城市取名字`。**明信片沿用預設「銀髮生活城市」**；備份匯出／還原自動包含在 `meta` store 內 |
+
+### 2.9 ★ 選擇合併彈窗（方案 B）＋ 拖移指標衛生（V44）
+
+> **背景**：合併之後棋盤「拖不動」。根因有兩類，本節一併根治。
+
+#### (a) 鏡頭手勢的「幽靈指標」根治
+
+| 項目 | 規範 |
+|---|---|
+| 監聽位置 | Pointer 監聽**一律綁在持久外層**（`#board-wrap` + `window` 保險層），**絕不**綁在每次 `render()` 都會被洗掉的內層節點（`.iso-layer`／`.iso-tile`／`.iso-building`）→ 棋盤重繪絕不解除監聽 |
+| 事件去重 | 同一個事件只處理一次（`e.__scHandled` 旗標），避免 `#board-wrap` 與 `window` 兩層重複觸發 |
+| 幽靈指標 | 新手勢（`e.isPrimary !== false`）開始 → **清空** `pointers`；舊指標沒收到 `pointerup` 會讓單指拖移被誤判成「雙指捏合」→ 棋盤變成只能縮放、不能拖 |
+| 清理時機 | `pointercancel`、`window.blur`、`document.visibilitychange`（hidden）、**彈窗開啟**（`ui.js → openModal()` → `iso.resetInputState()`）、`render()` 之前 → 一律清掉 `pointers / drag / pinch`（**保留**使用者的 `scale / tx / ty`，只做合法 Clamp） |
+
+#### (b) 「選擇合併」彈窗（方案 B）
+
+| 項目 | 規範 |
+|---|---|
+| 入口 | 底部 `🤝 合併` → **不再直接全場一次合完**，改開大字體「🤝 選擇合併」彈窗（`#merge-modal`） |
+| 清單 | 每列 = 一組（同 `type` 且同 `level < 4`、數量 ≥ 2）：縮圖／Emoji、當前名稱、升級預告（`💊 藥局 Lv.1 → Lv.2`）、場上棟數、可合組數、預期金幣（`＋20 / ＋60 / ＋150 🪙`）＋ 右側大按鈕 **`合併這組`**（≥ 48px 高） |
+| 單組合併 | 點 `合併這組` → **原子交易**（`storage.mergeOnePair`：`grid` + `meta` 同一交易）只合併 **1 對** → 升級 + 釋放 1 格 + `coins`／`totalCoins` 同時增加 + 音效／Toast；合併後即時重繪棋盤與彈窗清單，**沒有任何可合併組別時自動關閉彈窗** |
+| 全部一鍵 | 彈窗底部保留 **`✨ 全部一鍵合併`**（沿用既有 `autoMerge()` 全場合併邏輯）與關閉鍵 |
+| 無可合併 | 點開時全場無可合併建築 → 溫和 Toast「目前還沒有相同的建築可以合併喔（2 棟同等級就能升級）」，**不開空視窗** |
 
 ---
 
@@ -578,7 +601,8 @@
 | V37 | **語音快速記事** | `js/voice.js` 存在；用 `SpeechRecognition` / `webkitSpeechRecognition` 且 `lang='zh-TW'`；**不支援時顯示柔和提示**（不隱藏、不報錯）；`voice.js` **零網路請求**；`config.VOICE_RULES` 涵蓋 6 類；Mock 語音解析（8 句）判別全對、金額可抓到；確認卡片含原文／可微調類別／可重說；語音結果交給 `submitNote(..., 'voice')`，`voice.js` 不碰資料庫 |
 | V38 | **生活紀錄時間軸** | `index.html` 有 `#history-modal`；`ui.js` 有 `renderHistory` / `openHistoryPage`；依本地 `dateKey` 分組（無 `toISOString()`）；預設展開今日；每筆顯示時間／圖示／名稱／金額；頂部統計今日完成事項／新增建築／升級建築；`sw.js` 的 `CORE_ASSETS` 納入 `./js/voice.js` 且仍不預快取主題 PNG；零根路徑斜線 |
 | V39 | **慢速語音收音 ＋ Step 2 語音填字 ＋ 喝水 cc 快捷** | `voice.js` 有 `VOICE_TIMING`（`silenceMs: 2800` / `noInputTimeoutMs: 6000` / `maxSessionMs: 15000`）；收音用 `continuous = true` ＋ `interimResults = true`；有「⏹ 我說完了」按鈕與即時文字預覽（`aria-live="polite"`）；`createSlowVoiceSession` / `createTranscriptAccumulator` / `evaluateCaptureState` 可重複使用；Mock 慢速拼接（多段累積成完整句）＋ 靜音／逾時／上限判定全對；`ui.js` 有「🎤 用說的填」並複用慢速引擎與 `buildDictationFill`；water 語音填字保留 cc 文字、vault 同步金額欄；空白名稱有 `role="alert"` 的 inline 提示；`config` 6 類別各有**互不相同**的 `inputPlaceholder`（喝水不再顯示「例如：降血壓藥」）；`config.WATER_QUICK_CC` 為 200/300/500 cc 三顆；已移除「先按下面的按鈕記一次吧」矛盾文案；新增藥品名欄位亦支援語音填字（保留原話） |
-| V43 | **7×7 土地 ＋ 全幅無邊框 ＋ 鏡頭倍率 ＋ 城鎮命名** | `config.GRID_SIZE = 7` 為唯一來源（`grid.js` / `board-iso.js` / `storage.js` 一律引用，無寫死 5/25/0..4）；`pixelToIsoCell` 全部 **49 格**中心點 100% 命中、超出 `0..6` 回傳 null；`W_FACTOR = 7.15` / `H_FACTOR = 5.25`；`MIN_SCALE 0.80` / `MAX_SCALE 3.20` / `STEP 0.30` / `MOBILE_SCALE 1.60` / `DESKTOP_SCALE 1.15`；Clamp 以 `(內容-視窗)/2` 計算；`#app`／`.main`／`#board-wrap` 無左右裁切；`meta.profile.cityName` + `#city-name-modal`（maxlength 12）＋ 選單入口；`sw.js` `CACHE_VERSION = silver-city-v12`；**`DB_VERSION` 維持 1** |
+| V43 | **7×7 土地 ＋ 全幅無邊框 ＋ 鏡頭倍率 ＋ 城鎮命名** | `config.GRID_SIZE = 7` 為唯一來源（`grid.js` / `board-iso.js` / `storage.js` 一律引用，無寫死 5/25/0..4）；`pixelToIsoCell` 全部 **49 格**中心點 100% 命中、超出 `0..6` 回傳 null；`W_FACTOR = 7.15` / `H_FACTOR = 5.25`；`MIN_SCALE 0.80` / `MAX_SCALE 3.20` / `STEP 0.30` / `MOBILE_SCALE 1.60` / `DESKTOP_SCALE 1.15`；Clamp 依 **V44 放寬公式**計算；`#app`／`.main`／`#board-wrap` 無左右裁切；`meta.profile.cityName` + `#city-name-modal`（maxlength 12）＋ 選單入口；`sw.js` `CACHE_VERSION = silver-city-v13`；**`DB_VERSION` 維持 1** |
+| V44 | **合併後拖移根治 ＋ 放寬平移 Clamp ＋ 選擇合併彈窗 ＋ 滿地防死鎖** | Pointer 監聽只綁在持久外層（`#board-wrap` / `window`），不綁在會被重繪洗掉的內層；有 `resetInputState()` 並於 `pointercancel` / `blur` / `visibilitychange` / 彈窗開啟 / `render()` 前清理殘留指標；新手勢清空 `pointers`（避免單指被誤判成捏合）；Clamp 含 `padX = 2.25×W×scale`、`rawMaxTx`、`hardCapX`（保底 1.5 格）、`maxTx = min(rawMaxTx, hardCapX)`，且舊的「內容小於視窗就鎖死 0」公式已移除；`index.html` 有 `#merge-modal` / `#merge-list` / `#merge-all` / `#merge-close`；`grid.js` 有 `findMergeGroups`；`storage.js` 有原子交易 `mergeOnePair`（grid + meta 同一交易）；`ui.js` 有 `openMergePicker` / `renderMergeList` / `onMergeOneGroup` / `refreshMergePicker` 與左鍵狀態機（`📦 蓋房子` / `🤝 合併 (M)` / `📦 地已滿`）；`sw.js` `CACHE_VERSION = silver-city-v13` |
 
 ### 6.2 人工／瀏覽器驗收（每個 Phase 結束前跑一次）
 
@@ -646,6 +670,10 @@
 | A60 | **7×7 土地** | 棋盤 49 格；`(0,0)`～`(6,6)` 皆可放置；介面顯示 `已蓋 X / 49 棟`；舊資料（`0..4`）照常讀取 |
 | A61 | **全幅無邊框** | 375×667 與 1280×800 下 `#board-wrap` 左右貼齊視口（`left === 0`、`right ≈ innerWidth`）且零頁面捲動 |
 | A62 | **鏡頭倍率 ＋ 城鎮命名** | 手機預設 `1.60x`、可放大到 `3.20x` 並點擊 `(6,6)` 放置建築；四個角落皆可拖進畫面；城鎮名稱改名後重整仍保留 |
+| A63 | **縮小後仍可拖移** | 縮小到 `0.80x` 後單指左右拖移 80px → `tx` 確實改變（不再鎖死 `0`）；大幅拖移受 `hardCapX` 限制，島嶼不會整座滑出畫面 |
+| A64 | **合併後拖移正常** | 合併（單組或全部）之後關掉彈窗，**立刻**單指拖移 → `tx / ty` 確實變化 |
+| A65 | **選擇合併彈窗** | 點 `🤝 合併` → 開啟「選擇合併」彈窗，每列有縮圖／名稱／升級預告／棟數／金幣；點 `合併這組` **只**合併該組（另一組保留、金幣 +20）；`✨ 全部一鍵合併` 可一次合完；全場無可合併時只出 Toast、不開空視窗 |
+| A66 | **滿地防死鎖** | 49 格全滿（含 1 組可合併）＋倉庫 1 棟 → 左下顯示 `🤝 合併`；合併 1 組騰出空位 → 自動切回 `📦 蓋房子 (1)`；49 格全滿且 0 可合併 → 顯示 `📦 地已滿` 且點擊有溫和提示 |
 
 ### 6.3 跨 Phase 的常駐驗收
 
@@ -702,5 +730,5 @@
 
 ---
 
-*文件版本：v1.3（透明無地板 ＋ 統一微漂浮建築 ＋ 編輯專用對齊框線）*
+*文件版本：v1.4（合併選擇彈窗 ＋ 放寬平移 Clamp ＋ 拖移指標衛生）*
 *負責對象：所有在本專案工作的 AI 代理與人類開發者。*

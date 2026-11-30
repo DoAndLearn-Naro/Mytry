@@ -278,6 +278,34 @@
   </div>
 </div>
 
+<!-- ============ 選擇合併 Modal（方案 B：可單組合併 + 全部一鍵合併） ============ -->
+<div class="modal" id="merge-modal" role="dialog" aria-modal="true"
+     aria-labelledby="merge-title" hidden>
+  <div class="modal__backdrop"></div>
+
+  <div class="modal__panel">
+    <header class="modal__head">
+      <h2 class="modal__title" id="merge-title">🤝 選擇合併</h2>
+      <button class="modal__close" type="button" data-close="merge-modal"
+              aria-label="關閉合併視窗">✕</button>
+    </header>
+
+    <div class="modal__body">
+      <p class="empty" id="merge-hint">選一組，兩棟同等級的建築就會升級一級：</p>
+      <div class="merge__list" id="merge-list"></div>
+    </div>
+
+    <footer class="modal__foot">
+      <button class="btn btn--primary btn--block" id="merge-all" type="button">
+        ✨ 全部一鍵合併
+      </button>
+      <button class="btn btn--ghost btn--block" id="merge-close" type="button">
+        ❌ 關閉
+      </button>
+    </footer>
+  </div>
+</div>
+
 <!-- ============ 生活紀錄時間軸 Modal ============ -->
 <div class="modal" id="history-modal" role="dialog" aria-modal="true"
      aria-labelledby="history-title" hidden>

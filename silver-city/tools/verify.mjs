@@ -1307,8 +1307,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v12）',
-    /CACHE_VERSION = 'silver-city-v12'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v13）',
+    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1352,7 +1352,8 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   check('V41', 'css/board-iso.css 存在', isoCss.length > 0);
   const isoLines = isoSrc.split('\n').length;
   const isoCssLines = isoCss.split('\n').length;
-  check('V41', 'board-iso.js 不超過 500 行（透明底板 + 漂浮 + 編輯框線 + 鏡頭）', isoLines <= 500, `${isoLines} 行`);
+  // ★ 上限放寬到 600：V44 新增「指標狀態清理（幽靈指標）＋放寬平移 Clamp」
+  check('V41', 'board-iso.js 不超過 600 行（透明底板 + 漂浮 + 編輯框線 + 鏡頭 + 手勢清理）', isoLines <= 600, `${isoLines} 行`);
   check('V41', 'board-iso.css 不超過 380 行（＋鏡頭 + 步道）', isoCssLines <= 380, `${isoCssLines} 行`);
 
   // ── 2. 等距幾何定死（H = 0.55W，嚴禁 0.50）──
@@ -1549,8 +1550,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v12',
-    /CACHE_VERSION = 'silver-city-v12'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v13',
+    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
@@ -1639,10 +1640,15 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
     /MOBILE_SCALE:\s*1\.60/.test(isoSrc3) && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc3));
   check('V43', '★ fitBoard 係數改為 7.15 / 5.25',
     /W_FACTOR:\s*7\.15/.test(isoSrc3) && /H_FACTOR:\s*5\.25/.test(isoSrc3));
-  check('V43', '★ 平移邊界鎖定依內容尺寸計算（內容比視窗大 → (內容-視窗)/2）',
-    /contentW = m\.stageW \* cam\.scale/.test(isoSrc3)
-    && /maxTx = contentW > wrapW \? \(contentW - wrapW\) \/ 2 : 0/.test(isoSrc3)
-    && /maxTy = contentH > wrapH \? \(contentH - wrapH\) \/ 2 : 0/.test(isoSrc3));
+  check('V43', '★ 平移邊界鎖定：放寬到單邊約 2.25 格活動空間 + hardCap 保底 1.5 格',
+    /const padX = 2\.25 \* m\.W \* scale/.test(isoSrc3)
+    && /const padY = 2\.25 \* m\.H \* scale/.test(isoSrc3)
+    && /const rawMaxTx = Math\.max\(padX, \(contentW - wrapW\) \/ 2 \+ padX \* 0\.5\)/.test(isoSrc3)
+    && /const rawMaxTy = Math\.max\(padY, \(contentH - wrapH\) \/ 2 \+ padY \* 0\.5\)/.test(isoSrc3)
+    && /const hardCapX = Math\.max\(0, wrapW \/ 2 \+ contentW \/ 2 - 1\.5 \* m\.W \* scale\)/.test(isoSrc3)
+    && /const hardCapY = Math\.max\(0, wrapH \/ 2 \+ contentH \/ 2 - 1\.5 \* m\.H \* scale\)/.test(isoSrc3)
+    && /const maxTx = Math\.min\(rawMaxTx, hardCapX\)/.test(isoSrc3)
+    && /const maxTy = Math\.min\(rawMaxTy, hardCapY\)/.test(isoSrc3));
   check('V43', '★ ↺ 歸位預設倍率並置中（resetCamera → tx/ty = 0 + clamp）',
     /function resetCamera\(\)/.test(isoSrc3) && /cam\.tx = 0; cam\.ty = 0;/.test(isoSrc3));
 
@@ -1663,8 +1669,118 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
     /async function renderCityName\(/.test(uiSrc13) && /await renderCityName\(\);/.test(uiSrc13));
 
   // ── 6. 快取升版 ──
-  check('V43', '★ sw.js CACHE_VERSION = silver-city-v12',
-    /CACHE_VERSION = 'silver-city-v12'/.test(swSrc3));
+  check('V43', '★ sw.js CACHE_VERSION = silver-city-v13',
+    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc3));
+}
+
+/* =========================================================================
+   V44 — 合併後拖移根治 ＋ 放寬平移 Clamp ＋ 選擇合併彈窗 ＋ 滿地防死鎖
+   ========================================================================= */
+section('V44 — 合併拖移 / 平移 Clamp / 選擇合併 / 滿地防死鎖');
+{
+  const isoSrc4 = read('js/board-iso.js');
+  const stSrc4 = read('js/storage.js');
+  const gridSrc4 = read('js/grid.js');
+  const uiSrc14 = read('js/ui.js');
+  const html4 = read('index.html');
+  const compCss4 = read('css/components.css');
+  const swSrc4 = read('sw.js');
+
+  // ── 1. 拖移根治：監聽綁在持久外層 + 殘留指標清理 ──
+  check('V44', '★ Pointer 監聽綁在持久外層（#board-wrap / window），不綁在會被重繪洗掉的內層',
+    /wrap\.addEventListener\('pointerdown'/.test(isoSrc4)
+    && /wrap\.addEventListener\('pointermove'/.test(isoSrc4)
+    && /wrap\.addEventListener\('pointerup'/.test(isoSrc4)
+    && /wrap\.addEventListener\('pointercancel'/.test(isoSrc4)
+    && /window\.addEventListener\('pointermove'/.test(isoSrc4)
+    && !/layer\.(buildings|tiles|badges|grid)\.addEventListener\('pointer/.test(isoSrc4));
+  check('V44', '★ 有 resetInputState（清空 pointers / drag / pinch）',
+    /function resetInputState\(\)/.test(isoSrc4)
+    && /pointers\.clear\(\)/.test(isoSrc4)
+    && /drag = null;/.test(isoSrc4)
+    && /pinch = null;/.test(isoSrc4)
+    && /resetInputState,/.test(isoSrc4));
+  check('V44', '★ pointercancel / window blur / 視頁隱藏 / render() 前皆清理殘留指標',
+    /onPointerCancel/.test(isoSrc4)
+    && /window\.addEventListener\('blur', resetInputState\)/.test(isoSrc4)
+    && /visibilitychange/.test(isoSrc4)
+    && /function render\(\)\s*\{\s*if \(!W\) return;\s*\/\/ ★ 重繪前清掉過期／失效的指標狀態[\s\S]{0,200}resetInputState\(\);/.test(isoSrc4));
+  check('V44', '★ 新手勢清掉幽靈指標（單指拖移不會被誤判成捏合）',
+    /if \(e\.isPrimary !== false\) pointers\.clear\(\);/.test(isoSrc4)
+    && /multi && e\.isPrimary === false/.test(isoSrc4));
+  check('V44', '★ 彈窗開啟時清掉指標狀態（ui.js openModal → iso.resetInputState）',
+    /iso\.resetInputState\(\)/.test(uiSrc14));
+
+  // ── 2. 放寬平移 Clamp（單邊 2.25 格 + hardCap 保底 1.5 格）──
+  check('V44', '★ padX / padY = 2.25 格活動空間',
+    /const padX = 2\.25 \* m\.W \* scale/.test(isoSrc4)
+    && /const padY = 2\.25 \* m\.H \* scale/.test(isoSrc4));
+  check('V44', '★ rawMaxTx / rawMaxTy 含 0.5 倍 pad 緩衝',
+    /rawMaxTx = Math\.max\(padX, \(contentW - wrapW\) \/ 2 \+ padX \* 0\.5\)/.test(isoSrc4)
+    && /rawMaxTy = Math\.max\(padY, \(contentH - wrapH\) \/ 2 \+ padY \* 0\.5\)/.test(isoSrc4));
+  check('V44', '★ hardCapX / hardCapY 保底 1.5 格在視口內（島嶼不會滑出畫面）',
+    /hardCapX = Math\.max\(0, wrapW \/ 2 \+ contentW \/ 2 - 1\.5 \* m\.W \* scale\)/.test(isoSrc4)
+    && /hardCapY = Math\.max\(0, wrapH \/ 2 \+ contentH \/ 2 - 1\.5 \* m\.H \* scale\)/.test(isoSrc4)
+    && /maxTx = Math\.min\(rawMaxTx, hardCapX\)/.test(isoSrc4)
+    && /maxTy = Math\.min\(rawMaxTy, hardCapY\)/.test(isoSrc4));
+  check('V44', '★ 不再「內容比視窗小就鎖死 tx = 0」（舊公式已移除）',
+    !/contentW > wrapW \? \(contentW - wrapW\) \/ 2 : 0/.test(isoSrc4)
+    && !/contentH > wrapH \? \(contentH - wrapH\) \/ 2 : 0/.test(isoSrc4));
+  check('V44', '★ 縮放範圍與預設倍率不變（0.80x～3.20x、手機 1.60x、桌機 1.15x）',
+    /MIN_SCALE:\s*0\.80/.test(isoSrc4) && /MAX_SCALE:\s*3\.20/.test(isoSrc4)
+    && /STEP:\s*0\.30/.test(isoSrc4) && /MOBILE_SCALE:\s*1\.60/.test(isoSrc4)
+    && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc4)
+    && /cam\.tx = 0; cam\.ty = 0;/.test(isoSrc4));
+
+  // ── 3. 方案 B：選擇合併彈窗 ──
+  check('V44', '★ index.html 有選擇合併彈窗（清單 / 全部一鍵合併 / 關閉）',
+    /id="merge-modal"/.test(html4) && /id="merge-list"/.test(html4)
+    && /id="merge-all"/.test(html4) && /id="merge-close"/.test(html4)
+    && /全部一鍵合併/.test(html4) && /選擇合併/.test(html4));
+  check('V44', '★ ui.js 有開啟選擇合併 / 畫清單 / 單組合併 / 刷新清單',
+    /async function openMergePicker\(\)/.test(uiSrc14)
+    && /function renderMergeList\(/.test(uiSrc14)
+    && /async function onMergeOneGroup\(/.test(uiSrc14)
+    && /async function refreshMergePicker\(\)/.test(uiSrc14)
+    && /合併這組/.test(uiSrc14));
+  check('V44', '★ 每列顯示縮圖 / 名稱 / 升級預告 / 棟數 / 金幣',
+    /merge__art/.test(uiSrc14) && /merge__img/.test(uiSrc14) && /merge__emoji/.test(uiSrc14)
+    && /merge__preview/.test(uiSrc14) && /merge__count/.test(uiSrc14)
+    && /merge__coin/.test(uiSrc14) && /getBuildingImagePath\(currentThemeId, g\.type, g\.level\)/.test(uiSrc14));
+  check('V44', '★ 合併按鈕高度 ≥ 48px（長者好按）',
+    /\.merge__btn\s*\{[^}]*min-height:\s*48px/.test(compCss4)
+    && /\.merge__row\s*\{/.test(compCss4));
+  check('V44', '★ grid.js 提供 findMergeGroups（同 type / level、≥ 2 棟才成組）',
+    /export function findMergeGroups\(/.test(gridSrc4)
+    && /if \(g\.count < 2\) continue;/.test(gridSrc4)
+    && /pairs: Math\.floor\(g\.count \/ 2\)/.test(gridSrc4));
+  check('V44', '★ storage.js 有原子交易 mergeOnePair（grid + meta 同一交易）',
+    /export async function mergeOnePair\(/.test(stSrc4)
+    && /runTx\(\[STORES\.GRID, STORES\.META\], 'readwrite'/.test(stSrc4)
+    && /COIN_RULES\.merge/.test(stSrc4));
+  check('V44', '★ 無可合併建築 → 溫和 Toast（不報錯、不開空視窗）',
+    /目前還沒有相同的建築可以合併喔（2 棟同等級就能升級）/.test(uiSrc14));
+
+  // ── 4. 滿地防死鎖（狀態機）──
+  check('V44', '★ 底部左鍵狀態機：freeSlots / inventoryCount / mergeableCount',
+    /const freeSlots = \(BOARD_SIZE \* BOARD_SIZE\) - stats\.filled;/.test(uiSrc14)
+    && /freeSlots > 0 && inventoryCount > 0/.test(uiSrc14)
+    && /freeSlots === 0 && mergeableCount > 0/.test(uiSrc14)
+    && /freeSlots === 0 && mergeableCount === 0 && inventoryCount > 0/.test(uiSrc14));
+  check('V44', '★ 地滿且有可合併 → 強制顯示「🤝 合併 (M)」',
+    /📦 蓋房子 \(\$\{inventoryCount\}\)/.test(uiSrc14)
+    && /🤝 合併 \(\$\{mergeableCount\}\)/.test(uiSrc14));
+  check('V44', '★ 地滿且無可合併但倉庫有件 → 顯示「📦 地已滿」＋溫和提示',
+    /📦 地已滿/.test(uiSrc14)
+    && /49 格都蓋滿囉！請點任一建築選擇「退休（Lv.4）」或「拆除」騰出空位/.test(uiSrc14));
+  check('V44', '★ 點左鍵不再直接全場合併（改開選擇合併彈窗；全部一鍵合併保留在彈窗底部）',
+    /await openMergePicker\(\);/.test(uiSrc14)
+    && /onAutoMerge\(\)/.test(uiSrc14)
+    && /id="merge-all"/.test(html4));
+
+  // ── 5. 快取升版 ──
+  check('V44', '★ sw.js CACHE_VERSION = silver-city-v13',
+    /CACHE_VERSION = 'silver-city-v13'/.test(swSrc4));
 }
 
 /* =========================================================================

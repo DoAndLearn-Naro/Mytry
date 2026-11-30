@@ -92,6 +92,39 @@ export function findMergeCandidates(board) {
 }
 
 /**
+ * ★ 找出所有「可合併的組別」（方案 B：選擇合併彈窗用）。
+ *
+ * 規則：同一 (type, level)、level < 4、數量 ≥ 2 → 一組。
+ *
+ * @param {Array} board
+ * @returns {Array<{type:string, level:number, count:number, pairs:number, gain:number}>}
+ */
+export function findMergeGroups(board) {
+  const groups = new Map();
+  for (const cell of board) {
+    if (!cell) continue;
+    if (cell.level >= MAX_LEVEL) continue;
+    const key = `${cell.type}_${cell.level}`;
+    if (!groups.has(key)) groups.set(key, { type: cell.type, level: Number(cell.level), count: 0 });
+    groups.get(key).count += 1;
+  }
+  const out = [];
+  for (const g of groups.values()) {
+    if (g.count < 2) continue;
+    out.push({
+      type: g.type,
+      level: g.level,
+      count: g.count,
+      pairs: Math.floor(g.count / 2),
+      gain: Number(COIN_RULES.merge?.[g.level]) || 0,
+    });
+  }
+  // level 由小到大（先合併低的，才能鏈式往上）
+  out.sort((x, y) => x.level - y.level);
+  return out;
+}
+
+/**
  * 是否還有可合併的組合。
  * @param {Array} board
  */
