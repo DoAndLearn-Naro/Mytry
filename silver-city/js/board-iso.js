@@ -1,8 +1,6 @@
 /**
  * board-iso.js — 2.5D 等距「無縫浮空島」棋盤（純視圖層抽換，零資料層改動）
- * ---------------------------------------------------------------------------
- * · 底座：內嵌 SVG（草地 + 前左／前右花崗岩懸崖 + 懸空投影）→ 零額外圖片
- * · 建築 <img> 一律 pointer-events:none；點擊熱區 = 底層菱形 <button class="iso-tile">
+ * · 底座：內嵌 SVG（草地 + 前左／前右花崗岩懸崖 + 懸空投影）→ 零額外圖片；建築 <img> 一律 pointer-events:none
  * · 幾何：W = 單格寬、H = 0.55W；cx = 中 + (col-row)*W/2；cy = topPad + (row+col+1)*H/2；島嶼**靜態**懸浮（★ 禁漂浮動畫）
  * ========================================================================= */
 import { getTheme } from './config.js';
@@ -194,9 +192,10 @@ export function initBoardIso(ctx) {
     const cell = cells[r.row * 5 + r.col];
     if (!cell) return null;
     const box = isoBuildingBox(m, r.row, r.col, getBaseRatio(ctx.getThemeId(), cell.type, cell.level));
+    const badgeY = box.cy - m.W * (cell.level === 1 ? 0.48 : cell.level === 2 ? 0.68 : 0.78);  // ★ 貼合實際屋頂高度（0/1 不再飄太高）
     const btn = document.createElement('button');
     Object.assign(btn, { type: 'button', className: 'iso-remind', textContent: `${r.current}/${r.target}` });
-    Object.assign(btn.style, { left: `${box.cx}px`, top: `${Math.max(20, box.top + box.imgW * 0.06)}px`, zIndex: '200' });
+    Object.assign(btn.style, { left: `${box.cx}px`, top: `${Math.max(20, badgeY)}px`, zIndex: '200' });
     btn.setAttribute('aria-label', `${r.name}今天已完成 ${r.current} 次，共 ${r.target} 次。點一下記錄`);
     btn.addEventListener('click', (e) => { e.stopPropagation(); ctx.onReminderClick(r.type); });
     return btn;
@@ -229,11 +228,11 @@ export function initBoardIso(ctx) {
     layoutNpcs();
   }
   /** 朋友 NPC 漫步座標（浮空島前緣步道：整排在「島的最下緣」之下 → 絕不擋住格位） */
-  function npcPoint(index, total) {
+  function npcPoint(index, total, gap) {
     const m = isoMetrics(W);
     const tipY = m.topPad + 5 * m.H;                       // 島的最下緣（尖端）
     return {
-      x: m.cx + (index - (total - 1) / 2) * m.W * 0.9,      // 沿前緣步道橫向散開
+      x: m.cx + (index - (total - 1) / 2) * (gap ?? m.W * 0.9), // 沿前緣步道橫向散開
       y: tipY + Math.max(26, m.W * 0.3),                   // 站在島外 → 不碰任何菱形
     };
   }
@@ -242,8 +241,9 @@ export function initBoardIso(ctx) {
     const el2 = ctx.getFriendsEl && ctx.getFriendsEl();
     if (!el2 || el2.hidden || !W) return;
     const nodes = [...el2.querySelectorAll('.friend')];
+    const m = isoMetrics(W), gap = Math.min(m.W * 0.9, Math.max(0, m.stageW - 156) / Math.max(1, nodes.length - 1));  // ★ 氣泡半寬(78) 邊界保護
     nodes.forEach((node, i) => {
-      const p = npcPoint(i, nodes.length);
+      const p = npcPoint(i, nodes.length, gap);
       Object.assign(node.style, { left: `${p.x - 24}px`, top: `${p.y - 24}px` });
     });
   }

@@ -8,7 +8,7 @@
    ========================================================================== */
 /* ★ 棋盤容器（浮空島 = 一整塊連貫的等距島嶼） */
 .board.board--iso {
-  position: relative;
+  position: relative; isolation: isolate; z-index: 1;   /* ★ 島嶼堆疊上下文：NPC(180)/提醒框(200) 全封鎖在島內 */
   display: block;
   width: var(--iso-w, 100%);
   height: var(--iso-h, auto);
@@ -21,7 +21,7 @@
   overflow: visible;
 }
 
-.iso-stage { position: absolute; inset: 0; }
+.iso-stage { position: absolute; inset: 0; isolation: isolate; z-index: 1; }  /* ★ 島內堆疊上下文 → 180/200 不外洩 */
 .iso-layer { position: absolute; inset: 0; }
 .iso-layer--island { z-index: 0; }
 .iso-island { position: absolute; left: 0; top: 0; z-index: 0; }
