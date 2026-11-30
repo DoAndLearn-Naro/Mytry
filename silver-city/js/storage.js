@@ -5,7 +5,7 @@
  *
  * Stores（8 個）：
  *   logs            每一筆生活紀錄
- *   grid            5×5 棋盤上的建築（複合主鍵 ['row','col']）
+ *   grid            7×7 棋盤上的建築（複合主鍵 ['row','col']）
  *   presets         歷史快捷項目 + 藥品方案
  *   progressBuffer  當日進度緩衝（複合主鍵 ['dateKey','type']）
  *   friends         朋友 NPC
@@ -16,7 +16,7 @@
  * 完整 schema 見 DATA_SCHEMA.md。
  * ========================================================================= */
 
-import { APP, DEFAULT_THEME_ID } from './config.js';
+import { APP, DEFAULT_THEME_ID, GRID_SIZE } from './config.js';
 import { localDateKey } from './date.js';
 
 export const STORES = {
@@ -183,6 +183,7 @@ export async function setMeta(key, value) {
 const DEFAULT_PROFILE = {
   coins: 0,          // 可花費金幣（主題館餘額）—— 購買主題時會減少
   totalCoins: 0,     // ★ 歷史累計金幣（只增不減）—— 里程碑一律看這個
+  cityName: '',      // ★ 城鎮自訂名稱（留空 = 顯示預設「我的城市」）
   lastActiveDateKey: null,
   installedAt: 0,
   schemaVersion: APP.schemaVersion,
@@ -206,6 +207,26 @@ export async function updateProfile(patch) {
   delete next.totalEarned;
   await setMeta('profile', next);
   return next;
+}
+
+/**
+ * ★ 城鎮自訂名稱（存於 meta.profile.cityName）。
+ * @returns {Promise<string>} 未命名時回傳空字串（畫面顯示預設「我的城市」）
+ */
+export async function getCityName() {
+  const p = await getProfile();
+  return typeof p.cityName === 'string' ? p.cityName.trim() : '';
+}
+
+/**
+ * ★ 設定城鎮名稱（自動 trim + 上限 12 字；留空 = 恢復預設名稱）。
+ * @param {string} name
+ * @returns {Promise<string>} 實際儲存的名稱
+ */
+export async function setCityName(name) {
+  const clean = String(name ?? '').trim().slice(0, 12);
+  await updateProfile({ cityName: clean });
+  return clean;
 }
 
 /**
@@ -327,7 +348,7 @@ export async function getGridCell(row, col) {
  * ★ 搬家／互換（單一原子交易）。
  *
  * · 目標是空地 → **move**：把建築搬到目標格
- * · 目標有建築 → **swap**：兩棟直接互換位置（25 格全滿時也能自由佈置）
+ * · 目標有建築 → **swap**：兩棟直接互換位置（49 格全滿時也能自由佈置）
  * · 同一格 → 不動作
  *
  * 全程在同一個交易內完成 → 不會出現「搬了一半」的狀態。
@@ -343,6 +364,11 @@ export async function moveOrSwapBuilding(fromPos, toPos) {
   const tc = Number(toPos?.col);
 
   if (![fr, fc, tr, tc].every(Number.isInteger)) return { ok: false, reason: 'invalid' };
+  // ★ 座標範圍 0..GRID_SIZE-1（7×7 = 49 格）
+  if (fr < 0 || fr >= GRID_SIZE || fc < 0 || fc >= GRID_SIZE
+    || tr < 0 || tr >= GRID_SIZE || tc < 0 || tc >= GRID_SIZE) {
+    return { ok: false, reason: 'out-of-range' };
+  }
   if (fr === tr && fc === tc) return { ok: false, reason: 'same-cell' };
 
   return runTx(STORES.GRID, 'readwrite', async (s) => {

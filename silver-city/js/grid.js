@@ -1,8 +1,8 @@
 /**
- * grid.js — 5×5 城市棋盤（純邏輯層）
+ * grid.js — 7×7 城市棋盤（純邏輯層）
  * ---------------------------------------------------------------------------
  * 規則（AGENTS.md / DATA_SCHEMA.md）：
- *   · 棋盤 5×5 = 25 格，每格最多一棟建築
+ *   · 棋盤 7×7 = 49 格，每格最多一棟建築
  *   · ★ 資料層**只存 { type, level }**（外觀由 config.THEMES 即時推導）
  *   · 合併：同類同級 → 升一級，最高 Lv.4；取「放置時間較早」的兩棟，
  *           結果留在「較晚」的那一格；可鏈式合併
@@ -12,18 +12,19 @@
  * 本模組只處理資料與規則，不碰 DOM。
  * ========================================================================= */
 
-import { COIN_RULES } from './config.js';
+import { COIN_RULES, GRID_SIZE } from './config.js';
 import {
   getGrid, putGridCell, removeGridCell, getGridCell,
   addCollectionItem, addCoins,
 } from './storage.js';
 
-export const BOARD_SIZE = 5;
+/** ★ 棋盤邊長（唯一來源：config.GRID_SIZE = 7 → 49 格） */
+export const BOARD_SIZE = GRID_SIZE;
 export const MAX_LEVEL = 4;
 
 /**
  * 取得整座棋盤（含空地）。
- * @returns {Promise<Array<object|null>>} 長度 25，索引 = row * 5 + col
+ * @returns {Promise<Array<object|null>>} 長度 49，索引 = row * 7 + col
  */
 export async function getBoard() {
   const cells = await getGrid();

@@ -1307,8 +1307,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v11）',
-    /CACHE_VERSION = 'silver-city-v11'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v12）',
+    /CACHE_VERSION = 'silver-city-v12'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1364,8 +1364,8 @@ section('V41 — 2.5D 無縫浮空島棋盤');
     /\(row \+ col \+ 1\) \* \(m\.H \/ 2\)/.test(isoSrc));
   check('V41', '畫家演算法 z-index = (row+col)*10+1',
     /\(row \+ col\) \* 10 \+ 1/.test(isoSrc));
-  check('V41', 'fitBoard 係數 W = min(availW/5.15, availH/4.25)',
-    /W_FACTOR:\s*5\.15/.test(isoSrc) && /H_FACTOR:\s*4\.25/.test(isoSrc));
+  check('V41', 'fitBoard 係數 W = min(availW/7.15, availH/5.25)',
+    /W_FACTOR:\s*7\.15/.test(isoSrc) && /H_FACTOR:\s*5\.25/.test(isoSrc));
 
   // ── 3. 底座補償表（雙主題 × 6 類 × 4 級）──
   const isoMod = await import(pathToFileURL(join(ROOT, 'js/board-iso.js')).href);
@@ -1453,11 +1453,13 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
 
   // ── 1. 鏡頭參數 ──
   check('V42', 'CAMERA 參數存在（縮放範圍 / 手機預設 / 12px 防手抖）',
-    /CAMERA\s*=\s*\{/.test(isoSrc) && /MIN_SCALE:\s*0\.85/.test(isoSrc)
-    && /MAX_SCALE:\s*2\.2/.test(isoSrc) && /MOBILE_SCALE:\s*1\.22/.test(isoSrc)
+    /CAMERA\s*=\s*\{/.test(isoSrc) && /MIN_SCALE:\s*0\.8/.test(isoSrc)
+    && /MAX_SCALE:\s*3\.2/.test(isoSrc) && /MOBILE_SCALE:\s*1\.6/.test(isoSrc)
+    && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc) && /STEP:\s*0\.3/.test(isoSrc)
     && /TAP_SLOP:\s*12/.test(isoSrc));
-  check('V42', '★ 手機（≤500px）預設 1.22x、桌機 1.0x',
-    /MOBILE_MAX_W:\s*500/.test(isoSrc) && /innerWidth\s*<=\s*CAMERA\.MOBILE_MAX_W/.test(isoSrc));
+  check('V42', '★ 手機（≤500px）預設 1.60x、桌機 1.15x',
+    /MOBILE_MAX_W:\s*500/.test(isoSrc) && /innerWidth\s*<=\s*CAMERA\.MOBILE_MAX_W/.test(isoSrc)
+    && /CAMERA\.DESKTOP_SCALE/.test(isoSrc));
   check('V42', '鏡頭用 translate3d + scale 驅動（transform-origin 50% 50%）',
     /translate3d\(\$\{cam\.tx\}px, \$\{cam\.ty\}px, 0\) scale\(\$\{cam\.scale\}\)/.test(isoSrc)
     && /transform-origin:\s*50% 50%/.test(isoCss));
@@ -1475,8 +1477,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
   const m = isoMod2.isoMetrics(60);
   let centerOk = true;
   let offsetOk = true;
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 5; col++) {
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 7; col++) {
       const c = isoMod2.isoCellCenter(m, row, col);
       const hit = isoMod2.pixelToIsoCell(c.cx, c.cy, m);
       if (!hit || hit.row !== row || hit.col !== col) centerOk = false;
@@ -1487,9 +1489,9 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
       if (!off2 || off2.row !== row || off2.col !== col) offsetOk = false;
     }
   }
-  check('V42', '★ pixelToIsoCell：25 格中心點 100% 命中', centerOk);
-  check('V42', '★ pixelToIsoCell：25 格偏移點 100% 命中', offsetOk);
-  check('V42', '★ pixelToIsoCell：超出 0..4 回傳 null',
+  check('V42', '★ pixelToIsoCell：49 格中心點 100% 命中', centerOk);
+  check('V42', '★ pixelToIsoCell：49 格偏移點 100% 命中', offsetOk);
+  check('V42', '★ pixelToIsoCell：超出 0..6 回傳 null',
     isoMod2.pixelToIsoCell(-999, -999, m) === null && isoMod2.pixelToIsoCell(9999, 9999, m) === null);
   check('V42', '★ isoMetrics 提供 stageCenterX（逆投影基準）',
     typeof isoMod2.isoMetrics(60).stageCenterX === 'number'
@@ -1547,10 +1549,122 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v11',
-    /CACHE_VERSION = 'silver-city-v11'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v12',
+    /CACHE_VERSION = 'silver-city-v12'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
+}
+
+/* =========================================================================
+   V43 — 土地擴張 7×7（49 格）＋ 全幅無邊框 ＋ 縮放升級 ＋ 城鎮自訂命名
+   ========================================================================= */
+section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自訂命名');
+{
+  const cfgSrc = read('js/config.js');
+  const gridSrc = read('js/grid.js');
+  const stSrc = read('js/storage.js');
+  const isoSrc3 = read('js/board-iso.js');
+  const isoCss3 = read('css/board-iso.css');
+  const laySrc3 = read('css/layout.css');
+  const html3 = read('index.html');
+  const uiSrc13 = read('js/ui.js');
+  const swSrc3 = read('sw.js');
+
+  // ── 1. 7×7 格數（唯一來源：config.GRID_SIZE）──
+  check('V43', '★ config.js 定義 GRID_SIZE = 7（49 格）',
+    /export const GRID_SIZE = 7/.test(cfgSrc)
+    && /GRID_CAPACITY = GRID_SIZE \* GRID_SIZE/.test(cfgSrc));
+  check('V43', '★ grid.js 的 BOARD_SIZE 改用 config.GRID_SIZE',
+    /import \{[^}]*GRID_SIZE[^}]*\} from '\.\/config\.js'/.test(gridSrc)
+    && /BOARD_SIZE = GRID_SIZE/.test(gridSrc));
+  check('V43', '★ board-iso.js 引入 GRID_SIZE（不再寫死 5 / 25 / 0..4）',
+    /import \{[^}]*GRID_SIZE[^}]*\} from '\.\/config\.js'/.test(isoSrc3)
+    && !/row > 4/.test(isoSrc3) && !/row \* 5 \+ col/.test(isoSrc3)
+    && !/row < 5/.test(isoSrc3) && !/col < 5/.test(isoSrc3));
+  check('V43', '★ storage.js 引入 GRID_SIZE 並做 0..6 範圍檢查',
+    /import \{[^}]*GRID_SIZE[^}]*\} from '\.\/config\.js'/.test(stSrc)
+    && /fr >= GRID_SIZE/.test(stSrc) && /out-of-range/.test(stSrc));
+  check('V43', '★ ui.js 不再寫死 5 格（MIN_BOARD_SIZE 用 BOARD_SIZE）',
+    /BOARD_SIZE \* ISO\.H_RATIO/.test(uiSrc13) && !/5 \* ISO\.H_RATIO/.test(uiSrc13));
+  check('V43', '★ 不更動 DB_VERSION（schemaVersion 仍為 1、8 個 store）',
+    /schemaVersion:\s*1/.test(cfgSrc) && /STORE_ORDER = \[/.test(stSrc));
+
+  // ── 2. 49 格數學驗證（pixelToIsoCell 0..6）──
+  const isoMod3 = await import(pathToFileURL(join(ROOT, 'js/board-iso.js')).href);
+  const m3 = isoMod3.isoMetrics(60);
+  let g7ok = true;
+  let cornerOk = true;
+  for (let row = 0; row < 7; row++) {
+    for (let col = 0; col < 7; col++) {
+      const c = isoMod3.isoCellCenter(m3, row, col);
+      const hit = isoMod3.pixelToIsoCell(c.cx, c.cy, m3);
+      if (!hit || hit.row !== row || hit.col !== col) g7ok = false;
+    }
+  }
+  for (const [r, c] of [[0, 0], [0, 6], [6, 0], [6, 6]]) {
+    const cc = isoMod3.isoCellCenter(m3, r, c);
+    const hit = isoMod3.pixelToIsoCell(cc.cx, cc.cy, m3);
+    if (!hit || hit.row !== r || hit.col !== c) cornerOk = false;
+  }
+  check('V43', '★ pixelToIsoCell：全部 49 格中心點 100% 命中', g7ok);
+  check('V43', '★ 四個角落 (0,0)/(0,6)/(6,0)/(6,6) 命中正確', cornerOk);
+  check('V43', '★ pixelToIsoCell：超出 0..6 回傳 null',
+    isoMod3.pixelToIsoCell(-999, -999, m3) === null
+    && isoMod3.pixelToIsoCell(9999, 9999, m3) === null);
+  check('V43', '★ 舞台尺寸 = 7 格（stageW = 7W、stageH = topPad + 7H + bottomPad）',
+    /stageW = GRID_SIZE \* W/.test(isoSrc3)
+    && /stageH: topPad \+ GRID_SIZE \* H \+ bottomPad/.test(isoSrc3));
+
+  // ── 3. 全幅無邊框 ──
+  check('V43', '★ #app 全幅（max-width: none、無 margin auto）',
+    /#app\s*\{[^}]*max-width:\s*none/.test(laySrc3)
+    && /#app\s*\{[^}]*margin:\s*0;/.test(laySrc3));
+  check('V43', '★ .main 左右不內縮（padding: 12px 0 0）',
+    /\.main\s*\{[^}]*padding:\s*12px 0 0/.test(laySrc3));
+  check('V43', '★ #board-wrap 全幅（width 100% / margin 0 / padding 0）',
+    /#board-wrap\s*\{[^}]*width:\s*100%/.test(isoCss3)
+    && /#board-wrap\s*\{[^}]*margin:\s*0;/.test(isoCss3)
+    && /#board-wrap\s*\{[^}]*padding:\s*0;/.test(isoCss3));
+  check('V43', '★ 頂列／標題列／步道／底列保留內容內距',
+    /\.topbar\s*\{[^}]*padding:\s*8px 14px/.test(laySrc3)
+    && /\.city__head\s*\{[^}]*padding:\s*0 14px/.test(laySrc3)
+    && /\.npc-walkway\s*\{[^}]*margin:\s*0 14px/.test(laySrc3)
+    && /\.thumbbar\s*\{[^}]*padding:\s*10px 14px/.test(read('css/city.css')));
+
+  // ── 4. 縮放倍率 ──
+  check('V43', '★ 縮放範圍 0.80x ～ 3.20x、步進 0.30x',
+    /MIN_SCALE:\s*0\.80/.test(isoSrc3) && /MAX_SCALE:\s*3\.20/.test(isoSrc3)
+    && /STEP:\s*0\.30/.test(isoSrc3));
+  check('V43', '★ 手機預設 1.60x、桌機預設 1.15x',
+    /MOBILE_SCALE:\s*1\.60/.test(isoSrc3) && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc3));
+  check('V43', '★ fitBoard 係數改為 7.15 / 5.25',
+    /W_FACTOR:\s*7\.15/.test(isoSrc3) && /H_FACTOR:\s*5\.25/.test(isoSrc3));
+  check('V43', '★ 平移邊界鎖定依內容尺寸計算（內容比視窗大 → (內容-視窗)/2）',
+    /contentW = m\.stageW \* cam\.scale/.test(isoSrc3)
+    && /maxTx = contentW > wrapW \? \(contentW - wrapW\) \/ 2 : 0/.test(isoSrc3)
+    && /maxTy = contentH > wrapH \? \(contentH - wrapH\) \/ 2 : 0/.test(isoSrc3));
+  check('V43', '★ ↺ 歸位預設倍率並置中（resetCamera → tx/ty = 0 + clamp）',
+    /function resetCamera\(\)/.test(isoSrc3) && /cam\.tx = 0; cam\.ty = 0;/.test(isoSrc3));
+
+  // ── 5. 城鎮自訂命名 ──
+  check('V43', '★ meta.profile 有 cityName 欄位 + getCityName / setCityName',
+    /cityName: ''/.test(stSrc) && /export async function getCityName\(/.test(stSrc)
+    && /export async function setCityName\(/.test(stSrc));
+  check('V43', '★ 命名彈窗：大字體輸入框（maxlength 12）＋儲存／取消',
+    /id="city-name-modal"/.test(html3) && /id="city-name-input"/.test(html3)
+    && /maxlength="12"/.test(html3) && /id="city-name-save"/.test(html3)
+    && /id="city-name-cancel"/.test(html3));
+  check('V43', '★ 主畫面標題可點擊改名（{cityName||我的城市} ✏️）',
+    /id="btn-city-name"/.test(html3) && /id="city-name-text"/.test(html3)
+    && /我的城市/.test(html3) && /✏️/.test(html3));
+  check('V43', '★ 選單有「✏️ 幫城市取名字」入口',
+    /幫城市取名字/.test(uiSrc13) && /openCityNameModal/.test(uiSrc13));
+  check('V43', '★ 儲存後即時更新主畫面標題（renderCityName）',
+    /async function renderCityName\(/.test(uiSrc13) && /await renderCityName\(\);/.test(uiSrc13));
+
+  // ── 6. 快取升版 ──
+  check('V43', '★ sw.js CACHE_VERSION = silver-city-v12',
+    /CACHE_VERSION = 'silver-city-v12'/.test(swSrc3));
 }
 
 /* =========================================================================

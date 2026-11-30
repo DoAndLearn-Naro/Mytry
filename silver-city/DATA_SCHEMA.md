@@ -27,7 +27,7 @@
 | Store | 必填／核心 | 說明 | 階段 |
 |---|---|---|---|
 | `logs` | ★ 需求指定 | 每一筆生活紀錄 | Phase 1 |
-| `grid` | ★ 需求指定 | 5×5 棋盤上的建築 | Phase 1 建表 / Phase 2 使用 |
+| `grid` | ★ 需求指定 | 7×7 棋盤上的建築 | Phase 1 建表 / Phase 2 使用 |
 | `presets` | ★ 需求指定 | 歷史快捷項目（計數） | Phase 1 |
 | `progressBuffer` | ★ 需求指定 | 當日進度緩衝 | Phase 1 |
 | `friends` | ★ 需求指定 | 朋友 NPC | Phase 1 建表 / Phase 2 使用 |
@@ -228,23 +228,23 @@ getLogsByType(type, limit) → log[]
 
 ---
 
-## 4. `grid` — 5×5 城市棋盤
+## 4. `grid` — 7×7 城市棋盤
 
-> **需求指定表。** 25 格，每格最多一棟建築。
+> **需求指定表。** 49 格，每格最多一棟建築。
 
 ### 4.1 鍵結構
 
 | 項目 | 值 |
 |---|---|
-| 主鍵 | **複合鍵 `['row', 'col']`**（0 ≤ row, col ≤ 4） |
+| 主鍵 | **複合鍵 `['row', 'col']`**（0 ≤ row, col ≤ 6；★ 2026-11-30 土地擴張為 7×7 = 49 格，`DB_VERSION` 不變，舊資料 `0..4` 直接合法讀取） |
 | 為什麼用複合鍵 | 放置 = `put`（冪等，天然避免重複放置）；移除 = `delete([row,col])` |
 
 ### 4.2 欄位
 
 | 欄位 | 型別 | 必填 | 說明 |
 |---|---|---|---|
-| `row` | number | ✔ | 主鍵 part 1，0–4（由上到下） |
-| `col` | number | ✔ | 主鍵 part 2，0–4（由左到右） |
+| `row` | number | ✔ | 主鍵 part 1，0–6（由上到下） |
+| `col` | number | ✔ | 主鍵 part 2，0–6（由左到右） |
 | `type` | string | ✔ | 大類別代碼（決定建築外觀） |
 | `level` | number | ✔ | **等級 1–4**（決定外觀） |
 | `placedAt` | number | ✔ | 放置時間（ms epoch）。★ 合併時「取較早/較晚兩棟」的依據 |
@@ -606,7 +606,7 @@ getReminderTimes(preset) → string[]
 
 | `key` | value 結構 | 說明 |
 |---|---|---|
-| `'profile'` | `{ coins, totalCoins, lastActiveDateKey, installedAt, schemaVersion }` | ★ **雙軌金幣**（可花費 / 累計）、跨日判定基準 |
+| `'profile'` | `{ coins, totalCoins, cityName, lastActiveDateKey, installedAt, schemaVersion }` | ★ **雙軌金幣**（可花費 / 累計）、跨日判定基準；`cityName` = 城鎮自訂名稱（選填，上限 12 字，留空 = 預設「我的城市」） |
 | `'settings'` | `{ soundOn, voiceOn, reduceMotion, showTutorial }` | 使用者偏好 |
 | `'schema'` | `{ version, migratedAt }` | schema 版本 |
 | `'milestones'` | `{ unlockedIds: string[], notifiedIds: string[] }` | ★ **金幣里程碑**解鎖紀錄（依 `totalCoins` 判定） |

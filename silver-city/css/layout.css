@@ -5,14 +5,16 @@
    Phase 2.5：頂列瘦身回單排，主內容只留城市，底部固定三鍵拇指列。
    ========================================================================== */
 
-/* ★ App Shell：剛好一屏，內容不可把頁面撐高（撐高 = 手機可拉動） */
+/* ★ App Shell：剛好一屏，內容不可把頁面撐高（撐高 = 手機可拉動）
+   ★ 全幅無邊框（Full-bleed）：#app 不限寬、不置中 → 棋盤可貼齊螢幕左右邊緣 */
 #app {
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: none;
+  margin: 0;
   height: 100vh;
   height: 100dvh;
-  max-width: 680px;
-  margin: 0 auto;
   background: var(--c-bg);
   overflow: hidden;
   overscroll-behavior: none;
@@ -114,7 +116,42 @@ body .thumbbar { z-index: 20; }
   display: flex;
   flex-direction: column;
   overflow: hidden;           /* ★ 底層城市不可捲動 */
-  padding: 12px 14px 0;       /* ★ 底部三鍵列的高度改由 #app 的 padding-bottom 保留 */
+  padding: 12px 0 0;          /* ★ 全幅無邊框：左右不內縮（棋盤貼齊視窗邊緣） */
+}
+
+/* ==========================================================================
+   ★ 全幅無邊框後的「內容內距」
+   --------------------------------------------------------------------------
+   棋盤與背景維持全幅（左右貼齊 0px → viewport 寬）；
+   只有「文字內容」保留 14px 內距，長者看起來才不會貼邊。
+   ========================================================================== */
+.city__head { padding: 0 14px; }
+
+/* ★ 城市標題（可點擊 → 幫城市取名字） */
+.city__name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: var(--tap-min);
+  padding: 4px 12px;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--c-ink);
+  font-size: var(--fs-h3);
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+.city__name:hover { background: var(--c-surface-2); }
+.city__name:active { transform: scale(0.96); }
+
+/* ★ 電腦寬螢幕：底部三鍵列「背景全幅、內容居中限寬」 */
+@media (min-width: 700px) {
+  .thumbbar { justify-content: center; gap: 14px; }
+  .thumbbar .thumb--side { min-width: 140px; }
+  .thumbbar .thumb--main { flex: 0 1 460px; }
 }
 
 /* ==========================================================================

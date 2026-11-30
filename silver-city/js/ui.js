@@ -25,7 +25,7 @@ import {
   getCollection, getFriends, putFriend, markWarehousePlaced,
   moveOrSwapBuilding, getMedicineSnooze, setMedicineSnooze, clearMedicineSnooze,
   getProgressByDate, getAllLogs, getAllWarehouse, getGrid,
-  exportAll, importAll,
+  exportAll, importAll, getCityName, setCityName,
 } from './storage.js';
 import {
   getTodayProgress, ensureToday, commitRecord, refreshMedicineTarget, setManualTarget,
@@ -74,6 +74,14 @@ const el = {
   cityBanner: $('city-banner'),
   friends: $('friends'),
   npcWalkway: $('npc-walkway'),
+
+  // 城鎮自訂命名
+  cityNameText: $('city-name-text'),
+  btnCityName: $('btn-city-name'),
+  cityNameModal: $('city-name-modal'),
+  cityNameInput: $('city-name-input'),
+  cityNameSave: $('city-name-save'),
+  cityNameCancel: $('city-name-cancel'),
 
   // 底部三鍵
   btnLeft: $('btn-left'),
@@ -317,11 +325,11 @@ function syncThumbbarHeight() {
 }
 
 /** ★ 浮空島的最小高度：每格觸控寬度 ≥ 48px（2.5D 斜視：高 = 0.55W） */
-const MIN_BOARD_SIZE = Math.ceil((ISO.TOP_PAD + 5 * ISO.H_RATIO + ISO.BOTTOM_PAD) * ISO.MIN_W);
+const MIN_BOARD_SIZE = Math.ceil((ISO.TOP_PAD + BOARD_SIZE * ISO.H_RATIO + ISO.BOTTOM_PAD) * ISO.MIN_W);
 
 /**
  * ★ 2.5D 浮空島等比縮放：依「頂列 + 底部三鍵之間的剩餘寬高」計算單格寬度 W。
- *   W = min(availW / 5.15, availH / 4.25) → 整座島（草地 + 懸崖 + 投影）剛好塞滿，
+ *   W = min(availW / 7.15, availH / 5.25) → 整座 7×7 棋盤（49 格）剛好塞滿，
  *   因此 375×667 / 390×844 / 320×568 都能「剛好一屏、零捲動、零屋頂截切」。
  *
  * ★ 高度一律由「.city 容器高度 − 標題 − 橫幅」算出來，不依賴棋盤自己的尺寸
@@ -363,7 +371,7 @@ function syncLayout() {
 }
 
 /* =========================================================================
-   ★ 5×5 棋盤
+   ★ 7×7 棋盤
    ========================================================================= */
 
 /**
@@ -1922,6 +1930,7 @@ function openMenu() {
     { label: '💾 資料備份', desc: '存檔與還原整座城市', action: async () => { closeModal(el.menuModal); openBackupPage(); } },
     { label: '📖 重新看教學', desc: '再看一次使用說明', action: async () => { closeModal(el.menuModal); showOnboarding(); } },
     { label: '🎨 主題館', desc: '換一套城市的樣子', action: async () => { closeModal(el.menuModal); await openThemeGallery(); } },
+    { label: '✏️ 幫城市取名字', desc: '給自己的城市取個名字', action: async () => { closeModal(el.menuModal); await openCityNameModal(); } },
     { label: '🏆 收藏圖鑑', desc: '退休的建築都在這裡', action: async () => { closeModal(el.menuModal); await renderCollection(); openModal(el.collectionModal, null); } },
     { label: '👥 朋友名單', desc: '來陪你聊天的人', action: async () => { closeModal(el.menuModal); await showFriendsList(); } },
     { label: '🔊 音效', desc: '開關提示聲', action: async () => { closeModal(el.menuModal); await toggleSound(); } },
@@ -2485,6 +2494,46 @@ async function renderCityTitle() {
 }
 
 /* =========================================================================
+   ★ 城鎮自訂命名（存於 meta.profile.cityName）
+   ---------------------------------------------------------------------------
+   · 入口 ①：直接點主畫面城市標題（顯示「{cityName || 我的城市} ✏️」）
+   · 入口 ②：☰ 選單 → ✏️ 幫城市取名字
+   · 留空儲存 = 恢復預設名稱「我的城市」；明信片沿用預設「銀髮生活城市」
+   ========================================================================= */
+
+/** 預設城市名稱（未命名時顯示） */
+const DEFAULT_CITY_NAME = '我的城市';
+
+/** 把城市名稱寫回主畫面標題 */
+async function renderCityName() {
+  if (!el.cityNameText) return;
+  const name = await getCityName();
+  el.cityNameText.textContent = name || DEFAULT_CITY_NAME;
+}
+
+/** 開啟「幫城市取名字」視窗 */
+async function openCityNameModal() {
+  sfxTap();
+  const name = await getCityName();
+  if (el.cityNameInput) el.cityNameInput.value = name;
+  openModal(el.cityNameModal, el.btnCityName);
+  if (el.cityNameInput) {
+    el.cityNameInput.focus({ preventScroll: true });
+    try { el.cityNameInput.select(); } catch { /* 部分瀏覽器不支援 */ }
+  }
+}
+
+/** 儲存城市名稱（自動 trim；留空 = 恢復預設名稱） */
+async function saveCityName() {
+  const raw = el.cityNameInput ? (el.cityNameInput.value || '') : '';
+  const name = await setCityName(raw);
+  closeModal(el.cityNameModal);
+  await renderCityName();
+  toast(name ? `城市改名為「${name}」囉！` : `已恢復預設名稱「${DEFAULT_CITY_NAME}」`, 'good');
+  announce(name ? `城市改名為 ${name}` : '已恢復預設名稱');
+}
+
+/* =========================================================================
    通用確認視窗
    ========================================================================= */
 export function openConfirm({ title, text, okLabel = '✅ 確定', cancelLabel = '❌ 取消', onOk, onCancel }) {
@@ -2560,6 +2609,11 @@ export function bindEvents() {
   el.btnLeft.addEventListener('click', onLeftButton);
   el.btnNote.addEventListener('click', openNoteModal);
   el.btnMenu.addEventListener('click', openMenu);
+
+  // ★ 城鎮自訂命名（點主畫面標題 / 命名視窗的儲存與取消）
+  el.btnCityName.addEventListener('click', () => { openCityNameModal().catch(() => {}); });
+  el.cityNameSave.addEventListener('click', () => { saveCityName().catch(() => {}); });
+  el.cityNameCancel.addEventListener('click', () => { sfxTap(); closeModal(el.cityNameModal); });
 
   // ★ Phase 3 下半：生活紀錄頁頂部的「分享今日明信片」
   el.btnPostcard.addEventListener('click', () => {
@@ -2713,6 +2767,7 @@ export async function renderAll() {
   await renderTopbar();
   await renderBoard();
   await renderCityTitle();
+  await renderCityName();
   await renderFriends();
   await renderNoteSnoozeBadge();
   // ★ 版面尺寸（頂列 / 底部三鍵 / 棋盤）全部重新量測

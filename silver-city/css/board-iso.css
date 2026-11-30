@@ -2,19 +2,23 @@
    board-iso.css — 2.5D 等距「透明浮空建築群」棋盤
    --------------------------------------------------------------------------
    · ★ 無實體底板：一般瀏覽模式背景完全透明（已放置建築直接懸浮於畫面中）
-   · ★ 編輯專用框線：僅 .is-placing / .is-moving 時顯示 5×5 菱形對齊框
+   · ★ 編輯專用框線：僅 .is-placing / .is-moving 時顯示 7×7 菱形對齊框
    · ★ 統一微漂浮：建築圖／等級角標／提醒框同步（iso-float 4s、delay 0）
    · ★ 鏡頭（camera）：.iso-camera 以 translate3d + scale 驅動平移與縮放
-   · 25 格菱形熱區（.iso-tile）100% 靜止不動 → 長者點擊不會飄移
+   · 49 格菱形熱區（.iso-tile）100% 靜止不動 → 長者點擊不會飄移
    ========================================================================== */
 
-/* ★ 鏡頭視窗（#board-wrap）：裁切overflow + 停用瀏覽器手勢 + 獨立堆疊 */
+/* ★ 鏡頭視窗（#board-wrap）：裁切overflow + 停用瀏覽器手勢 + 獨立堆疊
+   ★ 全幅無邊框：寬度 100%、無外距、無內距 → 棋盤左右貼齊視窗邊緣 */
 #board-wrap {
   position: relative;
   overflow: hidden;
   touch-action: none;
   isolation: isolate;
   z-index: 1;
+  width: 100%;
+  margin: 0;
+  padding: 0;
 }
 
 /* ★ 鏡頭層：平移（translate3d）＋ 縮放（scale），原點在正中心 */
@@ -46,7 +50,7 @@
 .iso-layer--grid { z-index: 0; }
 .iso-layer--badges { z-index: 200; }   /* ★ 角標／提醒框永遠在最上層 */
 
-/* ★ 編輯模式專用：5×5 菱形對齊框線（一般瀏覽模式完全隱藏 → opacity:0） */
+/* ★ 編輯模式專用：7×7 菱形對齊框線（一般瀏覽模式完全隱藏 → opacity:0） */
 .iso-grid {
   position: absolute;
   left: 0; top: 0;

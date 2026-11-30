@@ -1,16 +1,16 @@
 /**
  * board-iso.js — 2.5D 等距「透明浮空建築群」棋盤（純視圖層抽換，零資料層改動）
  * ---------------------------------------------------------------------------
- * · ★ 無實體底板：一般瀏覽模式背景完全透明（僅編輯模式才顯示 5×5 菱形對齊框線）
+ * · ★ 無實體底板：一般瀏覽模式背景完全透明（僅編輯模式才顯示 7×7 菱形對齊框線）
  * · ★ 統一微漂浮：建築圖／等級角標／提醒框套用同一段 iso-float（4s、delay 0）→ 接縫絕不裂開
  * · ★ 鏡頭（camera）：.iso-camera 以 translate3d + scale 驅動平移與縮放
- *   · 手機（≤500px）預設 1.22x、桌機 1.0x；範圍 0.85x ～ 2.2x
+ *   · 手機（≤500px）預設 1.60x、桌機 1.15x；範圍 0.80x ～ 3.20x（步進 0.30x）
  *   · 單指拖移 / 雙指捏合 / 桌機滾輪；12px 防手抖門檻（累計位移 < 12px = 點擊）
  *   · 點擊一律走「逆等距投影」pixelToIsoCell → 任意縮放／拖移都 100% 精準命中
  * · 幾何：W = 單格寬、H = 0.55W；cx = 中 + (col-row)*W/2；cy = topPad + (row+col+1)*H/2
  * · 熱區（.iso-tile）座標 100% 靜止不動 → 長者點擊不會飄移
  * ========================================================================= */
-import { getTheme } from './config.js';
+import { getTheme, GRID_SIZE } from './config.js';
 
 /** 等距幾何常數（H = 0.55W 依實測 PNG 斜率定死，★ 嚴禁改成 0.50） */
 export const ISO = {
@@ -18,21 +18,22 @@ export const ISO = {
   TOP_PAD: 0.90,     // 預備 Lv.4 高屋頂
   BOTTOM_PAD: 0.55,  // 懸崖厚度 + 懸空投影
   CLIFF: 0.36,       // 懸崖厚度
-  W_FACTOR: 5.15,
-  H_FACTOR: 4.25,
+  W_FACTOR: 7.15,    // ★ 7×7：W = availW / 7.15 → 整座棋盤剛好塞滿寬度
+  H_FACTOR: 5.25,    // ★ 7×7：W = availH / 5.25 → 整座棋盤剛好塞滿高度
   MIN_W: 48,         // 每格觸控寬度下限
 };
 
 /** 未知主題的底座補償 fallback */
 export const DEFAULT_BASE_RATIO = 0.86;
 
-/** ★ 鏡頭（camera）參數：縮放範圍、手機預設倍率、防手抖門檻 */
+/** ★ 鏡頭（camera）參數：縮放範圍、手機／桌機預設倍率、防手抖門檻 */
 export const CAMERA = {
-  MIN_SCALE: 0.85,
-  MAX_SCALE: 2.2,
-  STEP: 0.25,
+  MIN_SCALE: 0.80,
+  MAX_SCALE: 3.20,
+  STEP: 0.30,
   MOBILE_MAX_W: 500,
-  MOBILE_SCALE: 1.22,
+  MOBILE_SCALE: 1.60,   // ★ 手機預設 1.60x
+  DESKTOP_SCALE: 1.15,  // ★ 桌機預設 1.15x
   TAP_SLOP: 12,      // ★ 12px 防手抖：< 12px 判定為點擊
 };
 
@@ -69,14 +70,14 @@ export function isoPalette(themeId) {
   return { grass: p['--board-cell'] || '#e6efe8', line: p['--board-line'] || '#bfd4e1', cliffA: p['--board-bg'] || '#dde4e8', cliffB: p['--board-shadow'] || '#a4b1b8', shadow: 'rgba(60,50,40,0.22)' };
 }
 
-/** 依單格寬度 W 算出整座浮空建築群的幾何 */
+/** 依單格寬度 W 算出整座浮空建築群的幾何（★ 7×7 = 49 格） */
 export function isoMetrics(W) {
   const H = W * ISO.H_RATIO;
   const topPad = W * ISO.TOP_PAD;
   const bottomPad = W * ISO.BOTTOM_PAD;
   const cliff = W * ISO.CLIFF;
-  const stageW = 5 * W;
-  return { W, H, topPad, bottomPad, cliff, stageW, stageH: topPad + 5 * H + bottomPad, cx: stageW / 2, stageCenterX: stageW / 2 };
+  const stageW = GRID_SIZE * W;
+  return { W, H, topPad, bottomPad, cliff, stageW, stageH: topPad + GRID_SIZE * H + bottomPad, cx: stageW / 2, stageCenterX: stageW / 2 };
 }
 
 /** 格位 (row, col) 的菱形中心點 */
@@ -96,9 +97,9 @@ export function isoBuildingBox(m, row, col, ratio) {
 }
 
 /**
- * ★ 逆等距投影：未縮放的舞台座標 → 5×5 格位（純函式・無副作用）
+ * ★ 逆等距投影：未縮放的舞台座標 → 7×7 格位（純函式・無副作用）
  * 輸入：px / py = 舞台本地座標（未縮放）；metrics = isoMetrics(W)
- * 輸出：{ row, col }（0..4）；超出棋盤 → null
+ * 輸出：{ row, col }（0..6）；超出棋盤 → null
  */
 export function pixelToIsoCell(px, py, metrics) {
   const m = metrics || {};
@@ -108,19 +109,19 @@ export function pixelToIsoCell(px, py, metrics) {
   const v = (py - m.topPad) / (H / 2);
   const col = Math.floor((v + u) / 2);
   const row = Math.floor((v - u) / 2);
-  if (row < 0 || row > 4 || col < 0 || col > 4) return null;
+  if (row < 0 || row >= GRID_SIZE || col < 0 || col >= GRID_SIZE) return null;
   return { row, col };
 }
 
-/* ===== 編輯模式專用：5×5 菱形對齊框線（一般瀏覽模式由 CSS 完全隱藏） ===== */
+/* ===== 編輯模式專用：7×7 菱形對齊框線（一般瀏覽模式由 CSS 完全隱藏） ===== */
 function gridMarkup(m, pal, cells) {
   const hw = m.W / 2;
   const hh = m.H / 2;
   let out = '';
-  for (let row = 0; row < 5; row++) {
-    for (let col = 0; col < 5; col++) {
+  for (let row = 0; row < GRID_SIZE; row++) {
+    for (let col = 0; col < GRID_SIZE; col++) {
       const c = isoCellCenter(m, row, col);
-      const occupied = Boolean(cells[row * 5 + col]);
+      const occupied = Boolean(cells[row * GRID_SIZE + col]);
       const dash = occupied ? '' : ' stroke-dasharray="7 6"';
       out += `<path d="M ${c.cx},${c.cy - hh} L ${c.cx + hw},${c.cy} L ${c.cx},${c.cy + hh} L ${c.cx - hw},${c.cy} Z"`
         + ` fill="none" stroke="${pal.line}" stroke-width="1.6" opacity="${occupied ? 0.45 : 0.9}"${dash}/>`;
@@ -129,12 +130,13 @@ function gridMarkup(m, pal, cells) {
   return out;
 }
 
-/* ===== 空城引導：5×5 區域外框虛線輪廓（極淡） ===== */
+/* ===== 空城引導：7×7 區域外框虛線輪廓（極淡） ===== */
 function outlineMarkup(m, pal) {
+  const half = GRID_SIZE / 2;
   const T = { x: m.cx, y: m.topPad };
-  const R = { x: m.cx + 2.5 * m.W, y: m.topPad + 2.5 * m.H };
-  const B = { x: m.cx, y: m.topPad + 5 * m.H };
-  const L = { x: m.cx - 2.5 * m.W, y: m.topPad + 2.5 * m.H };
+  const R = { x: m.cx + half * m.W, y: m.topPad + half * m.H };
+  const B = { x: m.cx, y: m.topPad + GRID_SIZE * m.H };
+  const L = { x: m.cx - half * m.W, y: m.topPad + half * m.H };
   return `<path d="M ${T.x},${T.y} L ${R.x},${R.y} L ${B.x},${B.y} L ${L.x},${L.y} Z"`
     + ` fill="none" stroke="${pal.line}" stroke-width="2" stroke-dasharray="10 9" opacity="0.55"/>`;
 }
@@ -166,7 +168,7 @@ export function initBoardIso(ctx) {
   boardEl.classList.add('board--iso');
   // ★ 菱形熱區層 = 真正的 grid（螢幕閱讀器不會 confusion）
   layer.tiles.setAttribute('role', 'grid');
-  layer.tiles.setAttribute('aria-label', '5×5 城市棋盤');
+  layer.tiles.setAttribute('aria-label', '7×7 城市棋盤');
 
   /* ★ 空城引導（0 棟建築時顯示；放置 ≥ 1 棟即自動隱藏） */
   const guide = document.createElement('div');
@@ -176,21 +178,28 @@ export function initBoardIso(ctx) {
 
   /* ================= 鏡頭（camera）================= */
   const cam = { scale: 1, tx: 0, ty: 0 };
-  /** 目前視窗的預設縮放（手機 1.22x／桌機 1.0x） */
+  /** 目前視窗的預設縮放（手機 1.60x／桌機 1.15x） */
   function defaultScale() {
-    return (window.innerWidth <= CAMERA.MOBILE_MAX_W) ? CAMERA.MOBILE_SCALE : 1;
+    return (window.innerWidth <= CAMERA.MOBILE_MAX_W) ? CAMERA.MOBILE_SCALE : CAMERA.DESKTOP_SCALE;
   }
   function applyCamera() {
     camera.style.transform = `translate3d(${cam.tx}px, ${cam.ty}px, 0) scale(${cam.scale})`;
   }
-  /** ★ 邊界鎖定：浮空島永遠不會滑出螢幕找不到 */
+  /**
+   * ★ 邊界鎖定（Clamp）：棋盤永遠不會飛出畫面外，也永遠能拖到四個角落。
+   *   · 內容（舞台 × 縮放）比視窗大 → 可平移範圍 = (內容 - 視窗) / 2
+   *   · 內容比視窗小 → 固定置中（tx / ty = 0），不讓它亂跑
+   *   （7×7 舞台 × 最高 3.20x 時，四個角落 (0,0)/(0,6)/(6,0)/(6,6) 皆可拖到）
+   */
   function clampCamera() {
     if (!wrap || !W) return;
     const wrapW = wrap.clientWidth, wrapH = wrap.clientHeight;
     if (!wrapW || !wrapH) return;
     const m = isoMetrics(W);
-    const maxTx = Math.max(wrapW * 0.4, (m.stageW * cam.scale - wrapW) / 2 + wrapW * 0.5);
-    const maxTy = Math.max(wrapH * 0.4, (m.stageH * cam.scale - wrapH) / 2 + wrapH * 0.5);
+    const contentW = m.stageW * cam.scale;
+    const contentH = m.stageH * cam.scale;
+    const maxTx = contentW > wrapW ? (contentW - wrapW) / 2 : 0;
+    const maxTy = contentH > wrapH ? (contentH - wrapH) / 2 : 0;
     cam.tx = Math.min(maxTx, Math.max(-maxTx, cam.tx));
     cam.ty = Math.min(maxTy, Math.max(-maxTy, cam.ty));
   }
@@ -302,7 +311,7 @@ export function initBoardIso(ctx) {
       if (!cell) return;
       hit = cell;
     }
-    ctx.onTileClick(hit.row, hit.col, cells[hit.row * 5 + hit.col] || null);
+    ctx.onTileClick(hit.row, hit.col, cells[hit.row * GRID_SIZE + hit.col] || null);
   }
 
   /** 拖移後的殘留 click 一律吞掉（避免誤觸建築／提醒框；縮放鈕不受影響） */
@@ -394,7 +403,7 @@ export function initBoardIso(ctx) {
   }
   /** 建築頭頂進度提醒框（點一下開該類記事 Step 2；★ 與建築同步漂浮） */
   function buildReminder(m, r) {
-    const cell = cells[r.row * 5 + r.col];
+    const cell = cells[r.row * GRID_SIZE + r.col];
     if (!cell) return null;
     const box = isoBuildingBox(m, r.row, r.col, getBaseRatio(ctx.getThemeId(), cell.type, cell.level));
     const badgeY = box.cy - m.W * (cell.level === 1 ? 0.48 : cell.level === 2 ? 0.68 : 0.78);  // ★ 貼合實際屋頂高度（0/1 不再飄太高）
@@ -421,9 +430,9 @@ export function initBoardIso(ctx) {
     svg.innerHTML = gridMarkup(m, pal, cells);
     layer.grid.replaceChildren(svg);
     ['tiles', 'buildings', 'badges'].forEach((k) => layer[k].replaceChildren());
-    for (let row = 0; row < 5; row++) {
-      for (let col = 0; col < 5; col++) {
-        const cell = cells[row * 5 + col] || null;
+    for (let row = 0; row < GRID_SIZE; row++) {
+      for (let col = 0; col < GRID_SIZE; col++) {
+        const cell = cells[row * GRID_SIZE + col] || null;
         layer.tiles.appendChild(buildTile(m, row, col, cell));
         if (!cell) continue;
         layer.buildings.appendChild(buildBuilding(m, row, col, cell));
@@ -439,7 +448,7 @@ export function initBoardIso(ctx) {
     guide.hidden = occupied > 0;
     if (!guide.hidden) {
       guide.style.left = `${m.cx}px`;
-      guide.style.top = `${m.topPad + 2.5 * m.H}px`;
+      guide.style.top = `${m.topPad + (GRID_SIZE / 2) * m.H}px`;
       guide.innerHTML = `<svg class="iso-empty-guide__shape" viewBox="0 0 ${m.stageW} ${m.stageH}" aria-hidden="true">`
         + `${outlineMarkup(m, pal)}</svg>`
         + '<p class="iso-empty-guide__text">點下方「＋ 記事」，蓋下第一棟建築吧！</p>';
