@@ -73,6 +73,7 @@ const el = {
   cityMeta: $('city-meta'),
   cityBanner: $('city-banner'),
   friends: $('friends'),
+  npcWalkway: $('npc-walkway'),
 
   // 底部三鍵
   btnLeft: $('btn-left'),
@@ -554,8 +555,9 @@ function showBanner(text, cancelLabel, onCancel) {
   cancel.textContent = cancelLabel;
   cancel.addEventListener('click', () => { onCancel(); });
   el.cityBanner.append(span, cancel);
-  // ★ 降躁：模式期間隱藏朋友 NPC
+  // ★ 降躁：模式期間隱藏朋友 NPC（步道保留高度 → 島嶼高度不跳動）
   el.friends.classList.add('is-hidden');
+  el.npcWalkway.classList.add('is-muted');
   // ★ 橫幅出現 → 棋盤要縮小讓位
   fitBoard();
 }
@@ -564,6 +566,7 @@ function hideBanner() {
   el.cityBanner.hidden = true;
   el.cityBanner.innerHTML = '';
   el.friends.classList.remove('is-hidden');
+  el.npcWalkway.classList.remove('is-muted');
   // ★ 橫幅消失 → 棋盤恢復
   fitBoard();
 }
@@ -1781,7 +1784,8 @@ async function renderFriends() {
   const socialLogs = await getLogsByType('social', 999);
   const socialCount = socialLogs.length;
 
-  // ★ 邊界：名單可以被刪到 0 人 → 安全隱藏 NPC，不報錯
+  // ★ 邊界：名單可以被刪到 0 人 → 安全隱藏 NPC，不報錯（步道完全收合）
+  el.npcWalkway.classList.toggle('is-empty', !friends.length);
   if (!friends.length) {
     el.friends.hidden = true;
     iso.layoutNpcs();

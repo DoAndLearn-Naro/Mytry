@@ -17,6 +17,8 @@
   overflow: hidden;
   overscroll-behavior: none;
   touch-action: manipulation;   /* 防雙擊縮放 */
+  /* ★ 底部三鍵列（position: fixed）的高度 → 內容區不會被蓋住 */
+  padding-bottom: var(--thumbbar-h, 90px);
 }
 
 /* ---------- 開機畫面 ---------- */
@@ -112,9 +114,38 @@ body .thumbbar { z-index: 20; }
   display: flex;
   flex-direction: column;
   overflow: hidden;           /* ★ 底層城市不可捲動 */
-  /* ★ 底部三鍵列的完整高度（JS 量測，已含 iOS 安全區） */
-  padding: 12px 14px var(--thumbbar-h, 90px);
+  padding: 12px 14px 0;       /* ★ 底部三鍵列的高度改由 #app 的 padding-bottom 保留 */
 }
+
+/* ==========================================================================
+   ★ 朋友 NPC 獨立步道（#npc-walkway）
+   · 位於棋盤與底部三鍵列之間；高度精簡（58–66px），不搶棋盤空間
+   · z-index 15 → 高於棋盤（1）、低於頂列／底列（20）與彈窗（1000）
+   · overflow: visible → 橫向單行氣泡可自然浮在步道上方
+   ========================================================================== */
+.npc-walkway {
+  position: relative;
+  z-index: 15;
+  overflow: visible;
+  flex: 0 0 auto;
+  height: 66px;
+  margin: 0 14px;
+}
+/* ★ 極淡的暖石板＋虛線水平步道裝飾 */
+.npc-walkway::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 8px;
+  height: 16px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, rgba(180, 101, 63, 0.07), rgba(180, 101, 63, 0.02));
+  border-top: 2px dashed rgba(180, 101, 63, 0.22);
+  pointer-events: none;
+}
+/* ★ 放置／搬家模式：平滑隱藏（visibility → 不造成島嶼高度跳動） */
+.npc-walkway.is-muted { visibility: hidden; pointer-events: none; }
+/* ★ 朋友名單 0 人 → 完全收合 */
+.npc-walkway.is-empty { display: none; }
 
 /* ---------- 說明文字 ---------- */
 .foot {

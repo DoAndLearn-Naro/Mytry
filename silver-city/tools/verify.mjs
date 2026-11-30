@@ -1294,8 +1294,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v8）',
-    /CACHE_VERSION = 'silver-city-v8'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v9）',
+    /CACHE_VERSION = 'silver-city-v9'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1339,8 +1339,8 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   check('V41', 'css/board-iso.css 存在', isoCss.length > 0);
   const isoLines = isoSrc.split('\n').length;
   const isoCssLines = isoCss.split('\n').length;
-  check('V41', 'board-iso.js 不超過 300 行（透明底板 + 漂浮 + 編輯框線）', isoLines <= 300, `${isoLines} 行`);
-  check('V41', 'board-iso.css 不超過 260 行', isoCssLines <= 260, `${isoCssLines} 行`);
+  check('V41', 'board-iso.js 不超過 500 行（透明底板 + 漂浮 + 編輯框線 + 鏡頭）', isoLines <= 500, `${isoLines} 行`);
+  check('V41', 'board-iso.css 不超過 380 行（＋鏡頭 + 步道）', isoCssLines <= 380, `${isoCssLines} 行`);
 
   // ── 2. 等距幾何定死（H = 0.55W，嚴禁 0.50）──
   check('V41', 'H = 0.55 * W（依實測 PNG 斜率定死）', /H_RATIO:\s*0\.55/.test(isoSrc));
@@ -1423,6 +1423,121 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   check('V41', 'postcard.js 依 row+col 順序繪製（畫家演算法）',
     /\(a\.row \+ a\.col\) - \(b\.row \+ b\.col\)/.test(postcardSrc2));
   check('V41', '★ 明信片不曝露記帳金額', !/amount/.test(postcardSrc2.replace(/\/\*[\s\S]*?\*\//g, '')));
+}
+
+/* =========================================================================
+   V42 — 2.5D 鏡頭（1.22x 拖移縮放）＋ 逆等距精準點擊 ＋ NPC 獨立步道
+   ========================================================================= */
+section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步道');
+{
+  const isoSrc = read('js/board-iso.js');
+  const isoCss = read('css/board-iso.css');
+  const layoutCss2 = read('css/layout.css');
+  const html2 = read('index.html');
+  const swSrc2 = read('sw.js');
+  const uiSrc12 = read('js/ui.js');
+  const isoMod2 = await import(pathToFileURL(join(ROOT, 'js/board-iso.js')).href);
+
+  // ── 1. 鏡頭參數 ──
+  check('V42', 'CAMERA 參數存在（縮放範圍 / 手機預設 / 12px 防手抖）',
+    /CAMERA\s*=\s*\{/.test(isoSrc) && /MIN_SCALE:\s*0\.85/.test(isoSrc)
+    && /MAX_SCALE:\s*2\.2/.test(isoSrc) && /MOBILE_SCALE:\s*1\.22/.test(isoSrc)
+    && /TAP_SLOP:\s*12/.test(isoSrc));
+  check('V42', '★ 手機（≤500px）預設 1.22x、桌機 1.0x',
+    /MOBILE_MAX_W:\s*500/.test(isoSrc) && /innerWidth\s*<=\s*CAMERA\.MOBILE_MAX_W/.test(isoSrc));
+  check('V42', '鏡頭用 translate3d + scale 驅動（transform-origin 50% 50%）',
+    /translate3d\(\$\{cam\.tx\}px, \$\{cam\.ty\}px, 0\) scale\(\$\{cam\.scale\}\)/.test(isoSrc)
+    && /transform-origin:\s*50% 50%/.test(isoCss));
+  check('V42', '★ 邊界鎖定（Clamp）存在', /clampCamera/.test(isoSrc) && /maxTx/.test(isoSrc) && /maxTy/.test(isoSrc));
+  check('V42', 'Pointer Events 單指拖移 ＋ 雙指捏合 ＋ 滾輪縮放',
+    /pointerdown/.test(isoSrc) && /pointermove/.test(isoSrc) && /pointerup/.test(isoSrc)
+    && /pinch/.test(isoSrc) && /wheel/.test(isoSrc));
+  check('V42', '★ 12px 防手抖：位移 < 12px = 點擊，≥ 12px = 拖移',
+    /TAP_SLOP/.test(isoSrc) && /Math\.hypot\(dx, dy\)\s*>=\s*CAMERA\.TAP_SLOP/.test(isoSrc)
+    && /dist\s*>=\s*CAMERA\.TAP_SLOP/.test(isoSrc));
+
+  // ── 2. 逆等距精準點擊（純數學驗證）──
+  check('V42', 'pixelToIsoCell 已 export（純函式）',
+    /export function pixelToIsoCell\(/.test(isoSrc) && typeof isoMod2.pixelToIsoCell === 'function');
+  const m = isoMod2.isoMetrics(60);
+  let centerOk = true;
+  let offsetOk = true;
+  for (let row = 0; row < 5; row++) {
+    for (let col = 0; col < 5; col++) {
+      const c = isoMod2.isoCellCenter(m, row, col);
+      const hit = isoMod2.pixelToIsoCell(c.cx, c.cy, m);
+      if (!hit || hit.row !== row || hit.col !== col) centerOk = false;
+      // ★ 偏移 ±18%（W/H）仍應命中同一格
+      const off = isoMod2.pixelToIsoCell(c.cx + m.W * 0.18, c.cy + m.H * 0.18, m);
+      const off2 = isoMod2.pixelToIsoCell(c.cx - m.W * 0.18, c.cy - m.H * 0.18, m);
+      if (!off || off.row !== row || off.col !== col) offsetOk = false;
+      if (!off2 || off2.row !== row || off2.col !== col) offsetOk = false;
+    }
+  }
+  check('V42', '★ pixelToIsoCell：25 格中心點 100% 命中', centerOk);
+  check('V42', '★ pixelToIsoCell：25 格偏移點 100% 命中', offsetOk);
+  check('V42', '★ pixelToIsoCell：超出 0..4 回傳 null',
+    isoMod2.pixelToIsoCell(-999, -999, m) === null && isoMod2.pixelToIsoCell(9999, 9999, m) === null);
+  check('V42', '★ isoMetrics 提供 stageCenterX（逆投影基準）',
+    typeof isoMod2.isoMetrics(60).stageCenterX === 'number'
+    && isoMod2.isoMetrics(60).stageCenterX === isoMod2.isoMetrics(60).cx);
+  check('V42', '★ 點擊走 .iso-stage 的 getBoundingClientRect 換算回未縮放座標',
+    /getBoundingClientRect/.test(isoSrc) && /\/ cam\.scale/.test(isoSrc));
+
+  // ── 3. pointer-events 契約（根治夾縫空格）──
+  check('V42', '★ .iso-building / .iso-lv / .iso-grid / .iso-empty 皆 pointer-events: none',
+    /\.iso-building\s*\{[^}]*pointer-events:\s*none/.test(isoCss)
+    && /\.iso-lv\s*\{[^}]*pointer-events:\s*none/.test(isoCss)
+    && /\.iso-grid\s*\{[^}]*pointer-events:\s*none/.test(isoCss)
+    && /\.iso-empty[^{]*\{[^}]*pointer-events:\s*none/.test(isoCss));
+  check('V42', '★ 只有 .iso-remind 與縮放鈕可點',
+    /\.iso-remind\s*\{[^}]*pointer-events:\s*auto/.test(isoCss)
+    && /\.iso-zoom__btn/.test(isoCss));
+  check('V42', '★ .iso-tile 嚴格貼齊 W × H（min-width/height: 0、padding: 0）',
+    /\.iso-tile\s*\{[^}]*min-width:\s*0/.test(isoCss)
+    && /\.iso-tile\s*\{[^}]*min-height:\s*0/.test(isoCss)
+    && /\.iso-tile\s*\{[^}]*padding:\s*0/.test(isoCss));
+  check('V42', '★ 編輯模式：建築降為 0.65 ＋ 框線提到建築上方（z-index 150）',
+    /\.board\.is-placing \.iso-building/.test(isoCss) && /opacity:\s*0\.65/.test(isoCss)
+    && /z-index:\s*150/.test(isoCss));
+
+  // ── 4. 鏡頭視窗與縮放控制列 ──
+  check('V42', '#board-wrap 是鏡頭視窗（overflow hidden / touch-action none / isolation）',
+    /#board-wrap\s*\{[^}]*overflow:\s*hidden/.test(isoCss)
+    && /#board-wrap\s*\{[^}]*touch-action:\s*none/.test(isoCss)
+    && /#board-wrap\s*\{[^}]*isolation:\s*isolate/.test(isoCss));
+  check('V42', '★ 單指縮放控制列：＋ / － / ↺（皆 ≥44×44px）',
+    /data-zoom="in"/.test(html2) && /data-zoom="out"/.test(html2) && /data-zoom="reset"/.test(html2)
+    && /\.iso-zoom__btn\s*\{[^}]*min-width:\s*44px/.test(isoCss)
+    && /\.iso-zoom__btn\s*\{[^}]*min-height:\s*44px/.test(isoCss));
+  check('V42', '★ 縮放鈕在 #board-wrap 內（隔離堆疊 → 絕不刺穿彈窗）',
+    /class="city__boardwrap" id="board-wrap"/.test(html2)
+    && html2.indexOf('id="iso-zoom"') > html2.indexOf('id="board-wrap"'));
+
+  // ── 5. NPC 獨立步道 ──
+  check('V42', '★ index.html 有 #npc-walkway（棋盤與底部三鍵列之間）',
+    /id="npc-walkway"/.test(html2)
+    && html2.indexOf('id="npc-walkway"') > html2.indexOf('id="board-wrap"')
+    && html2.indexOf('id="npc-walkway"') < html2.indexOf('id="thumbbar"'));
+  check('V42', '★ #npc-walkway：position relative / z-index 15 / overflow visible',
+    /\.npc-walkway\s*\{[^}]*position:\s*relative/.test(layoutCss2)
+    && /\.npc-walkway\s*\{[^}]*z-index:\s*15/.test(layoutCss2)
+    && /\.npc-walkway\s*\{[^}]*overflow:\s*visible/.test(layoutCss2));
+  check('V42', '★ 步道高度精簡（58–66px）', /\.npc-walkway\s*\{[^}]*height:\s*6[0-6]px/.test(layoutCss2));
+  check('V42', '★ 放置／搬家模式：步道 visibility hidden + pointer-events none',
+    /\.npc-walkway\.is-muted/.test(layoutCss2)
+    && /visibility:\s*hidden/.test(layoutCss2) && /pointer-events:\s*none/.test(layoutCss2));
+  check('V42', '★ 朋友名單 0 人 → 步道完全收合',
+    /\.npc-walkway\.is-empty/.test(layoutCss2) && /is-empty/.test(uiSrc12));
+  check('V42', '★ 氣泡橫向單行（white-space: nowrap）且可平移避開螢幕邊界',
+    /\.friend__bubble\s*\{[^}]*white-space:\s*nowrap/.test(read('css/components.css'))
+    && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
+
+  // ── 6. PWA 快取升版 ──
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v9',
+    /CACHE_VERSION = 'silver-city-v9'/.test(swSrc2));
+  check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
+    !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
 
 /* =========================================================================

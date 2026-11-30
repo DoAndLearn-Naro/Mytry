@@ -51,17 +51,27 @@
         <p class="city__meta" id="city-meta">—</p>
       </div>
 
-      <div class="city__boardwrap">
+      <!-- ★ 鏡頭視窗：overflow hidden + touch-action none → 拖移／縮放不帶動頁面 -->
+      <div class="city__boardwrap" id="board-wrap">
         <div class="board" id="board" aria-label="5×5 城市棋盤"></div>
 
-        <!-- 朋友 NPC（疊在浮空島前緣步道；搬家／放置時隱藏） -->
-        <div class="friends iso-npcs" id="friends" aria-label="朋友"></div>
+        <!-- 鏡頭縮放控制列（右下角；隔離在棋盤堆疊內 → 絕不刺穿任何彈窗） -->
+        <div class="iso-zoom" id="iso-zoom" role="group" aria-label="棋盤縮放">
+          <button class="iso-zoom__btn" type="button" data-zoom="in" aria-label="放大棋盤">＋</button>
+          <button class="iso-zoom__btn" type="button" data-zoom="out" aria-label="縮小棋盤">－</button>
+          <button class="iso-zoom__btn" type="button" data-zoom="reset" aria-label="還原預設縮放">↺</button>
+        </div>
       </div>
 
       <!-- 放置／搬家提示橫幅（位於棋盤下方，不遮住格子） -->
       <div class="city__banner" id="city-banner" hidden></div>
     </section>
   </main>
+
+  <!-- ============ 朋友 NPC 獨立步道（棋盤與底部三鍵列之間） ============ -->
+  <div class="npc-walkway" id="npc-walkway">
+    <div class="friends iso-npcs" id="friends" aria-label="朋友"></div>
+  </div>
 
   <!-- ============ 底部固定三鍵拇指列 ============ -->
   <nav class="thumbbar" id="thumbbar" aria-label="主要操作">

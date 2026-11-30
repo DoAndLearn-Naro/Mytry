@@ -472,11 +472,13 @@
    · 緊湊「橫向單行膠囊」：今天還沒吃藥喔 不再變成直柱遮住中央建築
    · bottom: calc(100% + 4px) → 貼在 NPC 頭頂正上方、水平置中
    · max-width: min(220px, 76vw) → 左右邊界保護，375px 窄螢幕也不會切出畫面外
+   · --bubble-shift → 靠邊的朋友把氣泡往內推（保持左右邊界不切出螢幕）
    · pointer-events: none → 永不攔截點擊
    ========================================================================== */
 .friends.iso-npcs .friend__bubble {
   position: absolute; left: 50%; right: auto; top: auto; bottom: calc(100% + 4px);
-  transform: translateX(-50%); display: inline-block; width: max-content;
+  transform: translateX(calc(-50% + var(--bubble-shift, 0px)));
+  display: inline-block; width: max-content;
   max-width: min(220px, 76vw); padding: 5px 12px; border-radius: 999px;
   font-size: 15px; line-height: 1.3; white-space: nowrap; text-align: center;
   pointer-events: none;

@@ -3,6 +3,10 @@
  * ---------------------------------------------------------------------------
  * · ★ 無實體底板：一般瀏覽模式背景完全透明（僅編輯模式才顯示 5×5 菱形對齊框線）
  * · ★ 統一微漂浮：建築圖／等級角標／提醒框套用同一段 iso-float（4s、delay 0）→ 接縫絕不裂開
+ * · ★ 鏡頭（camera）：.iso-camera 以 translate3d + scale 驅動平移與縮放
+ *   · 手機（≤500px）預設 1.22x、桌機 1.0x；範圍 0.85x ～ 2.2x
+ *   · 單指拖移 / 雙指捏合 / 桌機滾輪；12px 防手抖門檻（累計位移 < 12px = 點擊）
+ *   · 點擊一律走「逆等距投影」pixelToIsoCell → 任意縮放／拖移都 100% 精準命中
  * · 幾何：W = 單格寬、H = 0.55W；cx = 中 + (col-row)*W/2；cy = topPad + (row+col+1)*H/2
  * · 熱區（.iso-tile）座標 100% 靜止不動 → 長者點擊不會飄移
  * ========================================================================= */
@@ -11,7 +15,7 @@ import { getTheme } from './config.js';
 /** 等距幾何常數（H = 0.55W 依實測 PNG 斜率定死，★ 嚴禁改成 0.50） */
 export const ISO = {
   H_RATIO: 0.55,
-  TOP_PAD: 0.90,     // 預留 Lv.4 高屋頂
+  TOP_PAD: 0.90,     // 預備 Lv.4 高屋頂
   BOTTOM_PAD: 0.55,  // 懸崖厚度 + 懸空投影
   CLIFF: 0.36,       // 懸崖厚度
   W_FACTOR: 5.15,
@@ -21,6 +25,16 @@ export const ISO = {
 
 /** 未知主題的底座補償 fallback */
 export const DEFAULT_BASE_RATIO = 0.86;
+
+/** ★ 鏡頭（camera）參數：縮放範圍、手機預設倍率、防手抖門檻 */
+export const CAMERA = {
+  MIN_SCALE: 0.85,
+  MAX_SCALE: 2.2,
+  STEP: 0.25,
+  MOBILE_MAX_W: 500,
+  MOBILE_SCALE: 1.22,
+  TAP_SLOP: 12,      // ★ 12px 防手抖：< 12px 判定為點擊
+};
 
 /** ★ 實測底座寬度補償表（每棟建築圖內「底座寬度 ÷ 圖片寬度」） */
 export const BASE_RATIO = {
@@ -61,7 +75,8 @@ export function isoMetrics(W) {
   const topPad = W * ISO.TOP_PAD;
   const bottomPad = W * ISO.BOTTOM_PAD;
   const cliff = W * ISO.CLIFF;
-  return { W, H, topPad, bottomPad, cliff, stageW: 5 * W, stageH: topPad + 5 * H + bottomPad, cx: (5 * W) / 2 };
+  const stageW = 5 * W;
+  return { W, H, topPad, bottomPad, cliff, stageW, stageH: topPad + 5 * H + bottomPad, cx: stageW / 2, stageCenterX: stageW / 2 };
 }
 
 /** 格位 (row, col) 的菱形中心點 */
@@ -78,6 +93,23 @@ export function isoBuildingBox(m, row, col, ratio) {
   const imgW = (m.W / ratio) * 1.02;          // ★ 多 2% 微疊合，消除白縫
   const bottom = cy + m.H / 2 + imgW * 0.045;  // ★ 補償 512px PNG 底部約 4.3% 留白
   return { cx, cy, imgW, bottom, left: cx - imgW / 2, top: bottom - imgW };
+}
+
+/**
+ * ★ 逆等距投影：未縮放的舞台座標 → 5×5 格位（純函式・無副作用）
+ * 輸入：px / py = 舞台本地座標（未縮放）；metrics = isoMetrics(W)
+ * 輸出：{ row, col }（0..4）；超出棋盤 → null
+ */
+export function pixelToIsoCell(px, py, metrics) {
+  const m = metrics || {};
+  const W = m.W, H = m.H;
+  if (!W || !H) return null;
+  const u = (px - m.stageCenterX) / (W / 2);
+  const v = (py - m.topPad) / (H / 2);
+  const col = Math.floor((v + u) / 2);
+  const row = Math.floor((v - u) / 2);
+  if (row < 0 || row > 4 || col < 0 || col > 4) return null;
+  return { row, col };
 }
 
 /* ===== 編輯模式專用：5×5 菱形對齊框線（一般瀏覽模式由 CSS 完全隱藏） ===== */
@@ -112,32 +144,193 @@ function outlineMarkup(m, pal) {
 /** 建立浮空建築群棋盤控制器（ctx：boardEl / getThemeId / getTileInfo / onTileClick …） */
 export function initBoardIso(ctx) {
   const boardEl = ctx.boardEl;
+  const wrap = boardEl.parentElement;            // ★ #board-wrap（鏡頭視窗）
   let W = 0;
   let cells = [];
   let reminders = [];
 
+  /* ★ 鏡頭層：.iso-camera 包住 .iso-stage（transform = 平移 ＋ 縮放） */
+  const camera = document.createElement('div');
+  camera.className = 'iso-camera';
   const stage = document.createElement('div');
   stage.className = 'iso-stage';
+  camera.appendChild(stage);
+  boardEl.appendChild(camera);
+
   const layer = {};
   for (const key of ['guide', 'grid', 'tiles', 'buildings', 'badges']) {
     layer[key] = document.createElement('div');
     layer[key].className = `iso-layer iso-layer--${key}`;
     stage.appendChild(layer[key]);
   }
-  boardEl.appendChild(stage);
   boardEl.classList.add('board--iso');
-  // ★ 菱形熱區層 = 真正的 grid（NPC 疊層在 grid 之外 → 螢幕閱讀器不會 confusion）
+  // ★ 菱形熱區層 = 真正的 grid（螢幕閱讀器不會 confusion）
   layer.tiles.setAttribute('role', 'grid');
   layer.tiles.setAttribute('aria-label', '5×5 城市棋盤');
-  // ★ 朋友 NPC 疊進「舞台」→ 用舞台座標定位，不受版面位移影響
-  const friendsEl = ctx.getFriendsEl && ctx.getFriendsEl();
-  if (friendsEl) stage.appendChild(friendsEl);
 
   /* ★ 空城引導（0 棟建築時顯示；放置 ≥ 1 棟即自動隱藏） */
   const guide = document.createElement('div');
   guide.className = 'iso-empty-guide';
   guide.hidden = true;
   layer.guide.appendChild(guide);
+
+  /* ================= 鏡頭（camera）================= */
+  const cam = { scale: 1, tx: 0, ty: 0 };
+  /** 目前視窗的預設縮放（手機 1.22x／桌機 1.0x） */
+  function defaultScale() {
+    return (window.innerWidth <= CAMERA.MOBILE_MAX_W) ? CAMERA.MOBILE_SCALE : 1;
+  }
+  function applyCamera() {
+    camera.style.transform = `translate3d(${cam.tx}px, ${cam.ty}px, 0) scale(${cam.scale})`;
+  }
+  /** ★ 邊界鎖定：浮空島永遠不會滑出螢幕找不到 */
+  function clampCamera() {
+    if (!wrap || !W) return;
+    const wrapW = wrap.clientWidth, wrapH = wrap.clientHeight;
+    if (!wrapW || !wrapH) return;
+    const m = isoMetrics(W);
+    const maxTx = Math.max(wrapW * 0.4, (m.stageW * cam.scale - wrapW) / 2 + wrapW * 0.5);
+    const maxTy = Math.max(wrapH * 0.4, (m.stageH * cam.scale - wrapH) / 2 + wrapH * 0.5);
+    cam.tx = Math.min(maxTx, Math.max(-maxTx, cam.tx));
+    cam.ty = Math.min(maxTy, Math.max(-maxTy, cam.ty));
+  }
+  function setScale(next) {
+    cam.scale = Math.min(CAMERA.MAX_SCALE, Math.max(CAMERA.MIN_SCALE, next));
+    clampCamera();
+    applyCamera();
+  }
+  function resetCamera() {
+    cam.scale = defaultScale();
+    cam.tx = 0; cam.ty = 0;
+    clampCamera();
+    applyCamera();
+  }
+
+  /* ---------- 手勢：單指拖移 / 雙指捏合 / 滾輪縮放 ---------- */
+  const pointers = new Map();
+  let drag = null;
+  let pinch = null;
+  let suppressClick = false;
+
+  /** 縮放鈕與提醒框不參與鏡頭手勢 */
+  function isUiTarget(e) {
+    const t = e.target;
+    return !!(t && t.closest && (t.closest('.iso-zoom') || t.closest('.iso-remind')));
+  }
+  function onPointerDown(e) {
+    if (!wrap || !W || isUiTarget(e)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.size === 1) {
+      drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, bx: cam.tx, by: cam.ty, moved: false };
+    } else if (pointers.size === 2) {
+      const p = [...pointers.values()];
+      pinch = { d0: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y), s0: cam.scale };
+      drag = null;
+    }
+  }
+  function onPointerMove(e) {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch && pointers.size >= 2) {
+      const p = [...pointers.values()];
+      const d = Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y);
+      if (pinch.d0 > 0) setScale(pinch.s0 * (d / pinch.d0));
+      return;
+    }
+    if (drag && drag.id === e.pointerId) {
+      const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+      if (!drag.moved && Math.hypot(dx, dy) >= CAMERA.TAP_SLOP) drag.moved = true;
+      if (drag.moved) {
+        cam.tx = drag.bx + dx;
+        cam.ty = drag.by + dy;
+        clampCamera();
+        applyCamera();
+      }
+    }
+  }
+  function onPointerUp(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    if (!drag || drag.id !== e.pointerId) return;
+    const dist = Math.hypot(e.clientX - drag.sx, e.clientY - drag.sy);
+    const moved = drag.moved || dist >= CAMERA.TAP_SLOP;
+    drag = null;
+    if (moved) {
+      // ★ 拖移後的殘留 click 一律吞掉（避免誤觸建築／提醒框）
+      suppressClick = true;
+      setTimeout(() => { suppressClick = false; }, 400);
+      return;
+    }
+    handleTap(e);
+  }
+  function onPointerCancel(e) {
+    pointers.delete(e.pointerId);
+    if (pointers.size < 2) pinch = null;
+    drag = null;
+  }
+  function onWheel(e) {
+    if (!wrap || !W || isUiTarget(e)) return;
+    e.preventDefault();
+    setScale(cam.scale * (e.deltaY < 0 ? 1.12 : 1 / 1.12));
+  }
+
+  /** ★ 建築命中：用「身體」方框（.iso-building 的實際矩形）→ 點屋頂也不會選錯格 */
+  function hitBuilding(px, py) {
+    const nodes = layer.buildings.querySelectorAll('.iso-building');
+    let best = null, bestScore = -1;
+    for (const n of nodes) {
+      const x = n.offsetLeft, y = n.offsetTop;
+      if (px < x || px > x + n.offsetWidth || py < y || py > y + n.offsetHeight) continue;
+      const score = Number(n.dataset.brow) + Number(n.dataset.bcol);
+      if (score > bestScore) { bestScore = score; best = n; }
+    }
+    return best ? { row: Number(best.dataset.brow), col: Number(best.dataset.bcol) } : null;
+  }
+
+  /** ★ 單指點擊：位移 < 12px 且未命中提醒框／縮放鈕 → 逆等距精準命中 */
+  function handleTap(e) {
+    if (!W || isUiTarget(e)) return;
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width) return;
+    const px = (e.clientX - rect.left) / cam.scale;
+    const py = (e.clientY - rect.top) / cam.scale;
+    const editing = boardEl.classList.contains('is-placing') || boardEl.classList.contains('is-moving');
+    let hit = null;
+    if (!editing) hit = hitBuilding(px, py);     // ★ 一般瀏覽模式：建築優先（點屋頂 = 點那棟）
+    if (!hit) {
+      const cell = pixelToIsoCell(px, py, isoMetrics(W));
+      if (!cell) return;
+      hit = cell;
+    }
+    ctx.onTileClick(hit.row, hit.col, cells[hit.row * 5 + hit.col] || null);
+  }
+
+  /** 拖移後的殘留 click 一律吞掉（避免誤觸建築／提醒框；縮放鈕不受影響） */
+  function onClickCapture(e) {
+    if (!suppressClick) return;
+    suppressClick = false;
+    if (e.target && e.target.closest && e.target.closest('.iso-zoom')) return;
+    e.stopPropagation();
+    e.preventDefault();
+  }
+
+  if (wrap) {
+    wrap.addEventListener('pointerdown', onPointerDown);
+    wrap.addEventListener('click', onClickCapture, true);
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+    wrap.addEventListener('wheel', onWheel, { passive: false });
+    const zoomBtns = wrap.querySelectorAll('[data-zoom]');
+    zoomBtns.forEach((b) => {
+      const kind = b.dataset.zoom;
+      b.addEventListener('click', () => {
+        if (kind === 'in') setScale(cam.scale + CAMERA.STEP);
+        else if (kind === 'out') setScale(cam.scale - CAMERA.STEP);
+        else resetCamera();
+      });
+    });
+  }
 
   /** 設定資料（不畫，畫畫用 render） */
   function setData(nextCells, nextReminders) {
@@ -251,26 +444,26 @@ export function initBoardIso(ctx) {
         + `${outlineMarkup(m, pal)}</svg>`
         + '<p class="iso-empty-guide__text">點下方「＋ 記事」，蓋下第一棟建築吧！</p>';
     }
+    clampCamera();
+    applyCamera();
     layoutNpcs();
   }
-  /** 朋友 NPC 漫步座標（棋盤前緣步道：整排在最下緣之下 → 絕不擋住格位） */
-  function npcPoint(index, total, gap) {
-    const m = isoMetrics(W);
-    const tipY = m.topPad + 5 * m.H;                       // 棋盤的最下緣（尖端）
-    return {
-      x: m.cx + (index - (total - 1) / 2) * (gap ?? m.W * 0.9), // 沿前緣步道橫向散開
-      y: tipY + Math.max(26, m.W * 0.3),                   // 站在棋盤外 → 不碰任何菱形
-    };
-  }
-  /** 把朋友 NPC 擺到棋盤前緣（舞台座標 → 固定 48px 觸控圈） */
+  /** 朋友 NPC 漫步座標（★ 獨立步道：橫向排列，與棋盤座標完全無關） */
   function layoutNpcs() {
     const el2 = ctx.getFriendsEl && ctx.getFriendsEl();
-    if (!el2 || el2.hidden || !W) return;
+    if (!el2 || el2.hidden || el2.classList.contains('is-hidden')) return;
     const nodes = [...el2.querySelectorAll('.friend')];
-    const m = isoMetrics(W), gap = Math.min(m.W * 0.9, Math.max(0, m.stageW - 156) / Math.max(1, nodes.length - 1));  // ★ 氣泡半寬(78) 邊界保護
-    nodes.forEach((node, i) => {
-      const p = npcPoint(i, nodes.length, gap);
-      Object.assign(node.style, { left: `${p.x - 24}px`, top: `${p.y - 24}px` });
+    if (!nodes.length) return;
+    // ★ 氣泡保持橫向單行且不切出螢幕 → 靠邊的朋友把氣泡往內推
+    const half = 110;
+    const vw = window.innerWidth || 375;
+    nodes.forEach((node) => {
+      const r = node.getBoundingClientRect();
+      const cx = r.left + r.width / 2;
+      let shift = 0;
+      if (cx - half < 0) shift = half - cx;
+      else if (cx + half > vw) shift = vw - cx - half;
+      node.style.setProperty('--bubble-shift', `${Math.round(shift)}px`);
     });
   }
   /** 依剩餘寬高計算單格寬度並重畫 */
@@ -280,5 +473,8 @@ export function initBoardIso(ctx) {
     render();
   }
 
-  return { setData, render, fit, layoutNpcs, get width() { return W; } };
+  cam.scale = defaultScale();
+  applyCamera();
+
+  return { setData, render, fit, layoutNpcs, get width() { return W; }, get camera() { return cam; } };
 }
