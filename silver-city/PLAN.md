@@ -87,19 +87,22 @@
 │   │   ├── classic/             主題包：溫馨小鎮（150 金幣）
 │   │   │   └── {type}_lv{1-4}.png   6 類 × 4 級 = 24 張
 │   │   └── README.md             美術規格（尺寸、留白、命名、主題新增流程）
-│   └── sounds/                   （選用）若要真實音檔；預設用 WebAudio 合成，不需檔案
-│
-├── icons/                        PWA 圖示（192 / 512 / maskable / SVG）
-│   ├── icon-192.png
-│   ├── icon-512.png
-│   └── icon.svg
+│   ├── sounds/                   （選用）若要真實音檔；預設用 WebAudio 合成，不需檔案
+│   └── icons/                    PWA 圖示（192 / 512 / 1024 / maskable / apple-touch / favicon）
+│       ├── icon-source.jpg       圖示原圖（唯一來源，tools/make_icons.py 由此轉換）
+│       ├── icon-192.png          192×192
+│       ├── icon-512.png          512×512
+│       ├── icon-1024.png         1024×1024
+│       ├── icon-maskable-512.png 512×512（主體置於安全區內）
+│       ├── apple-touch-icon.png  180×180（iOS 主畫面捷徑）
+│       └── favicon-32.png        32×32（瀏覽器分頁圖示）
 │
 └── tools/                        開發期工具（不影響部署）
     ├── verify.mjs                ★ 零相依驗證：建築目錄 / Emoji 覆蓋 / 索引 / 禁用 API
     └── shot-states.mjs           （選用）截圖各種狀態
 ```
 
-> **執行期只需要**：`index.html`、`css/`、`js/`、`manifest.json`、`sw.js`、`icons/`、`assets/`。
+> **執行期只需要**：`index.html`、`css/`、`js/`、`manifest.json`、`sw.js`、`assets/`（含 `assets/icons/`）。
 > `tools/` 與文件不進部署包。
 
 ### 2.1 檔案責任表（避免互相踩）
@@ -169,7 +172,7 @@
 | 1.5 | `js/dedupe.js`：**分流冷卻**（藥局 240／其餘 30）+ 通用視窗 + **藥局專屬視窗** | 防呆可擋 |
 | 1.6 | `js/presets.js` + 快捷列 UI：前 3 名、一點即成 + **藥品方案（短期／長期模板、療程）** | 快捷可點、藥品可登記 |
 | 1.7 | `js/audio.js`：WebAudio 音效 + 開關 | 回饋有感 |
-| 1.8 | `manifest.json` + `sw.js` + `icons/` | 可安裝、可離線開啟 |
+| 1.8 | `manifest.json` + `sw.js` + `assets/icons/` | 可安裝、可離線開啟 |
 | 1.9 | `tools/verify.mjs` | 機械驗證過關 |
 
 **Phase 1 關卡（Definition of Done）**

@@ -55,7 +55,7 @@ php -S localhost:8765
 ├── assets/buildings/
 │   ├── kinmen/             主題：金門風華（免費預設）24 張 PNG
 │   └── classic/            主題：溫馨小鎮（150 金幣）24 張 PNG
-├── icons/                  PWA 圖示
+├── assets/icons/           PWA 圖示（由 icon-source.jpg 轉換）
 ├── tools/
 │   ├── verify.mjs          ★ 零相依機械驗收（127 項）
 │   └── make_icons.py       產生 PNG 圖示（需要 Pillow）

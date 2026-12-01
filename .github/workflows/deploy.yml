@@ -63,6 +63,8 @@ jobs:
           rm -rf dist/home/node_modules dist/home/shots dist/home/tools
           rm -f dist/home/package.json dist/home/package-lock.json
           rm -rf dist/silver-city/tools
+          # 圖示原圖（僅供 tools/make_icons.py 重新轉換），不進部署包
+          rm -f dist/silver-city/assets/icons/icon-source.jpg
           cp shared/index.html dist/index.html
           # Pages 根目錄關掉 Jekyll，避免底線開頭檔被忽略
           touch dist/.nojekyll
@@ -76,7 +78,7 @@ jobs:
           test -f dist/silver-city/sw.js || (echo "❌ silver-city sw.js 缺失" && exit 1)
           test -f dist/silver-city/js/main.js || (echo "❌ silver-city main.js 缺失" && exit 1)
           test -f dist/silver-city/js/storage.js || (echo "❌ silver-city storage.js 缺失" && exit 1)
-          test -f dist/silver-city/icons/icon-192.png || (echo "❌ silver-city icon 缺失" && exit 1)
+          test -f dist/silver-city/assets/icons/icon-192.png || (echo "❌ silver-city icon 缺失" && exit 1)
           test -f dist/silver-city/index.html || (echo "❌ silver-city index.html 缺失" && exit 1)
           echo "✅ silver-city 產物齊全"
 

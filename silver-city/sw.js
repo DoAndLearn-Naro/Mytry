@@ -11,7 +11,7 @@
  *   避免初次安裝時下載 24 張圖；Emoji Fallback 保證未快取時也不會破圖。
  * ========================================================================= */
 
-const CACHE_VERSION = 'silver-city-v16';
+const CACHE_VERSION = 'silver-city-v17';
 
 const CORE_ASSETS = [
   './',
@@ -42,10 +42,12 @@ const CORE_ASSETS = [
   './js/extras.js',
   './js/ui.js',
   './js/board-iso.js',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
+  './assets/icons/favicon-32.png',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/icon-1024.png',
+  './assets/icons/icon-maskable-512.png',
+  './assets/icons/apple-touch-icon.png',
 ];
 
 /**
