@@ -102,6 +102,7 @@
 .iso-building__float {
   position: absolute;
   inset: 0;
+  z-index: 1;
   pointer-events: none;
 }
 
@@ -109,11 +110,19 @@
   position: absolute;
   object-fit: contain;
   object-position: bottom center;
-  box-sizing: content-box;      /* 擴大透明繪製緩衝區：完整容納 drop-shadow，避免 iOS WebKit 水平切線 */
-  padding: 0 18px 26px 18px;
-  margin-left: -18px;
   pointer-events: none;          /* ★ 圖片一律不攔截點擊 */
-  filter: drop-shadow(0 10px 8px rgba(45, 36, 28, 0.16));   /* ★ 微距懸空投影 */
+}
+.iso-building::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--iso-w, 52px) * -0.12);
+  transform: translateX(-50%);
+  width: calc(var(--iso-w, 52px) * 0.94);
+  height: calc(var(--iso-w, 52px) * 0.44);
+  background: radial-gradient(ellipse at center, rgba(45, 36, 28, 0.20) 0%, rgba(45, 36, 28, 0.08) 52%, transparent 72%);
+  pointer-events: none;
+  z-index: 0;
 }
 .iso-building__emoji {
   position: absolute;
@@ -159,7 +168,6 @@
 /* 放置模式：空地發光菱形（發光跟著菱形走） */
 .board.is-placing .iso-tile--empty {
   background: rgba(47, 122, 61, 0.28);
-  filter: drop-shadow(0 0 7px rgba(47, 122, 61, 0.85));
 }
 /* ★ 編輯模式透視：非搬家目標建築降為 0.65（框線在建築上方 → 看得見可放的位置） */
 .board.is-placing .iso-building,
@@ -169,7 +177,6 @@
 /* 搬家模式：原建築高亮 + 可互換格位提示 */
 .board.is-moving .iso-tile { background: rgba(180, 101, 63, 0.14); }
 .iso-building.is-moving {
-  filter: drop-shadow(0 0 9px rgba(180, 101, 63, 0.95));
   animation: iso-move-glow 1.5s ease-in-out infinite;
 }
 @keyframes iso-move-glow {

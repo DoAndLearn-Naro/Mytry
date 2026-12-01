@@ -12,7 +12,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /* ===== 快取版號單一常數：Service Worker 升版僅需修改此一行 ===== */
-const EXPECTED_CACHE_VERSION = 'silver-city-v22';
+const EXPECTED_CACHE_VERSION = 'silver-city-v23';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1402,8 +1402,11 @@ section('V41 — 2.5D 無縫浮空島棋盤');
     /\.board\.is-placing \.iso-float/.test(isoCss) && /\.board\.is-moving \.iso-float/.test(isoCss));
   check('V41', '★ prefers-reduced-motion 停用漂浮',
     /prefers-reduced-motion: reduce/.test(isoCss) && /\.iso-float\s*\{[^}]*animation:\s*none/.test(isoCss));
-  check('V41', '★ 建築有柔和懸空投影 drop-shadow',
-    /drop-shadow\(0 10px 8px rgba\(45, 36, 28, 0\.16\)\)/.test(isoCss));
+  check('V41', '★ 建築有柔和懸空投影 柔和地影 radial-gradient 取代 drop-shadow',
+    /\.iso-building::before\s*\{[^}]*radial-gradient\(ellipse at center/.test(isoCss)
+    && /\.iso-building::before\s*\{[^}]*transparent 72%/.test(isoCss)
+    && !/\.iso-building__img\s*\{[^}]*drop-shadow/.test(isoCss)
+    && !/\.iso-building__img\s*\{[^}]*content-box/.test(isoCss));
   check('V41', '★ 已移除實體島嶼底板（無草地／懸崖／底板 SVG）',
     !/isoCliff/.test(isoSrc) && !/isoCliffA/.test(isoSrc) && !/isoCliffB/.test(isoSrc));
   check('V41', '★ 編輯框線一般瀏覽模式完全隱藏（opacity:0）',
