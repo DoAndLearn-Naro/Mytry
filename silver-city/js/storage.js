@@ -184,10 +184,16 @@ const DEFAULT_PROFILE = {
   coins: 0,          // 可花費金幣（主題館餘額）—— 購買主題時會減少
   totalCoins: 0,     // ★ 歷史累計金幣（只增不減）—— 里程碑一律看這個
   cityName: '',      // ★ 城鎮自訂名稱（留空 = 顯示預設「我的城市」）
+  // ★ 城市場景背景（見 js/backgrounds.js）
+  background: 'paper',           // 目前使用的場景背景 id
+  unlockedBackgrounds: ['paper'], // 已解鎖的場景背景 id 清單
   lastActiveDateKey: null,
   installedAt: 0,
   schemaVersion: APP.schemaVersion,
 };
+
+/** ★ 免費場景背景 id（相容舊存檔時自動補齊，見 js/backgrounds.js） */
+const DEFAULT_BACKGROUND_ID = 'paper';
 
 export async function getProfile() {
   const p = await getMeta('profile', null);
@@ -197,6 +203,13 @@ export async function getProfile() {
     merged.totalCoins = Number(p.totalEarned) || 0;
   }
   delete merged.totalEarned;
+  // ★ 相容舊存檔：場景背景清單一律補上免費的 'paper'（且不共用同一個陣列參考）
+  const unlockedBg = Array.isArray(merged.unlockedBackgrounds) ? [...merged.unlockedBackgrounds] : [];
+  if (!unlockedBg.includes(DEFAULT_BACKGROUND_ID)) unlockedBg.unshift(DEFAULT_BACKGROUND_ID);
+  merged.unlockedBackgrounds = unlockedBg;
+  if (typeof merged.background !== 'string' || !merged.background) {
+    merged.background = DEFAULT_BACKGROUND_ID;
+  }
   return merged;
 }
 
@@ -315,6 +328,90 @@ export async function purchaseTheme(themeId, cost) {
 
     return {
       ok: true, coins: profile.coins, totalCoins: profile.totalCoins, unlockedThemes: unlocked,
+    };
+  });
+}
+
+/* ---------------------------------------------------------------------------
+   ★ 場景背景（背景 id 存在 meta.profile.background）
+   ------------------------------------------------------------------------- */
+
+/** 目前使用的場景背景 id（預設 'paper'） */
+export async function getActiveBackground() {
+  const p = await getProfile();
+  return p.background || DEFAULT_BACKGROUND_ID;
+}
+
+/** 切換場景背景（只改 background，不動金幣） */
+export async function setActiveBackground(backgroundId) {
+  const id = String(backgroundId || DEFAULT_BACKGROUND_ID);
+  await updateProfile({ background: id });
+  return id;
+}
+
+/**
+ * ★ 購買場景背景：扣 `coins` ＋ 把背景 id 寫入 `unlockedBackgrounds`，
+ * **同一個交易**裡完成（失敗整筆回滾，不會「扣了錢沒買到」）。
+ *
+ * ★ `totalCoins` **完全不動** → 里程碑（稱號）不會倒退。
+ *
+ * @param {string} backgroundId
+ * @param {number} cost
+ * @returns {Promise<{ok:boolean, reason?:string, need?:number, coins?:number, totalCoins?:number}>}
+ */
+export async function purchaseBackground(backgroundId, cost) {
+  return runTx(STORES.META, 'readwrite', async (s) => {
+    const cur = await reqP(s[STORES.META].get('profile'));
+    const raw = cur ? cur.value : {};
+    const profile = {
+      ...DEFAULT_PROFILE,
+      ...raw,
+      totalCoins: Number(raw.totalCoins ?? raw.totalEarned ?? 0) || 0,
+    };
+    delete profile.totalEarned;
+
+    const price = Math.max(0, Number(cost) || 0);
+    const coins = Number(profile.coins) || 0;
+
+    const unlocked = Array.isArray(profile.unlockedBackgrounds)
+      ? [...profile.unlockedBackgrounds]
+      : [DEFAULT_BACKGROUND_ID];
+    if (!unlocked.includes(DEFAULT_BACKGROUND_ID)) unlocked.unshift(DEFAULT_BACKGROUND_ID);
+
+    // ★ 已解鎖者不重複收費（避免重複點擊造成二次扣款）
+    if (unlocked.includes(backgroundId)) {
+      profile.background = backgroundId;
+      await reqP(s[STORES.META].put({ key: 'profile', value: profile }));
+      return {
+        ok: true, alreadyOwned: true, coins,
+        totalCoins: profile.totalCoins, unlockedBackgrounds: unlocked, background: backgroundId,
+      };
+    }
+
+    if (coins < price) {
+      return {
+        ok: false,
+        reason: 'not-enough',
+        need: price - coins,
+        coins,
+        totalCoins: profile.totalCoins,
+      };
+    }
+
+    unlocked.push(backgroundId);
+
+    profile.coins = coins - price;
+    profile.unlockedBackgrounds = unlocked;
+    profile.background = backgroundId;   // ★ 購買後立即成為使用中的背景
+    // ★ totalCoins 不變（里程碑只看累計值）
+    await reqP(s[STORES.META].put({ key: 'profile', value: profile }));
+
+    return {
+      ok: true,
+      coins: profile.coins,
+      totalCoins: profile.totalCoins,
+      unlockedBackgrounds: unlocked,
+      background: backgroundId,
     };
   });
 }

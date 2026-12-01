@@ -11,7 +11,7 @@
  *   避免初次安裝時下載 24 張圖；Emoji Fallback 保證未快取時也不會破圖。
  * ========================================================================= */
 
-const CACHE_VERSION = 'silver-city-v17';
+const CACHE_VERSION = 'silver-city-v18';
 
 const CORE_ASSETS = [
   './',
@@ -22,6 +22,7 @@ const CORE_ASSETS = [
   './css/components.css',
   './css/city.css',
   './css/board-iso.css',
+  './css/backgrounds.css',
   './js/main.js',
   './js/config.js',
   './js/date.js',
@@ -31,6 +32,7 @@ const CORE_ASSETS = [
   './js/presets.js',
   './js/grid.js',
   './js/theme.js',
+  './js/backgrounds.js',
   './js/friends.js',
   './js/milestones.js',
   './js/ics.js',
@@ -48,6 +50,7 @@ const CORE_ASSETS = [
   './assets/icons/icon-1024.png',
   './assets/icons/icon-maskable-512.png',
   './assets/icons/apple-touch-icon.png',
+  './assets/backgrounds/bg-paper.jpg',
 ];
 
 /**
@@ -56,6 +59,12 @@ const CORE_ASSETS = [
  *   預快取全部 PNG 會撐爆首次載入流量。
  */
 const ASSET_PATTERN = /\/assets\/buildings\/[^/]+\/[^/]+\.png$/;
+
+/**
+ * ★ 城市場景背景（assets/backgrounds/*.jpg）：**按需 Lazy Cache**
+ *   預設底圖 bg-paper.jpg 已在 CORE_ASSETS；其餘解鎖圖用到才下載。
+ */
+const BG_ASSET_PATTERN = /\/assets\/backgrounds\/[^/]+\.jpg$/;
 
 /**
  * ★ 兄弟專案子路徑：**一律不攔截**（避免把別人的頁面存成自己的 App Shell，
@@ -121,7 +130,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 美術資產：cache-first（用到才下載，之後离线可用）
-  if (ASSET_PATTERN.test(url.pathname)) {
+  if (ASSET_PATTERN.test(url.pathname) || BG_ASSET_PATTERN.test(url.pathname)) {
     event.respondWith(
       caches.match(request).then((cached) => {
         if (cached) return cached;

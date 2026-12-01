@@ -1307,8 +1307,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v17）',
-    /CACHE_VERSION = 'silver-city-v17'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v18）',
+    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1581,8 +1581,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v17',
-    /CACHE_VERSION = 'silver-city-v17'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v18',
+    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
@@ -1700,8 +1700,8 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
     /async function renderCityName\(/.test(uiSrc13) && /await renderCityName\(\);/.test(uiSrc13));
 
   // ── 6. 快取升版 ──
-  check('V43', '★ sw.js CACHE_VERSION = silver-city-v17',
-    /CACHE_VERSION = 'silver-city-v17'/.test(swSrc3));
+  check('V43', '★ sw.js CACHE_VERSION = silver-city-v18',
+    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc3));
 }
 
 /* =========================================================================
@@ -1810,8 +1810,8 @@ section('V44 — 合併拖移 / 平移 Clamp / 選擇合併 / 滿地防死鎖');
     && /id="merge-all"/.test(html4));
 
   // ── 5. 快取升版 ──
-  check('V44', '★ sw.js CACHE_VERSION = silver-city-v17',
-    /CACHE_VERSION = 'silver-city-v17'/.test(swSrc4));
+  check('V44', '★ sw.js CACHE_VERSION = silver-city-v18',
+    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc4));
 }
 
 /* =========================================================================
@@ -1904,10 +1904,102 @@ section('V45 — 期末 Demo 精進包');
     /initExtras\(\)/.test(uiSrc45));
 
   // ── 7. 快取升版 ──
-  check('V45', 'sw.js CACHE_VERSION = silver-city-v17',
-    /CACHE_VERSION = 'silver-city-v17'/.test(swSrc45));
+  check('V45', 'sw.js CACHE_VERSION = silver-city-v18',
+    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc45));
   check('V45', 'sw.js CORE_ASSETS 納入 js/extras.js',
     swSrc45.includes('./js/extras.js'));
+}
+
+/* =========================================================================
+   V46 — 可解鎖場景背景（螢幕空間底圖 + 極淡時段濾鏡）
+   ========================================================================= */
+section('V46 — 城市場景背景');
+{
+  const bgSrc = read('js/backgrounds.js');
+  const bgCss = read('css/backgrounds.css');
+  const uiSrc46 = read('js/ui.js');
+  const storageSrc46 = read('js/storage.js');
+
+  // ── 1. 模組與清單 ──
+  check('V46', 'js/backgrounds.js 存在且 ≤ 180 行',
+    bgSrc.split('\n').length <= 180, `${bgSrc.split('\n').length} 行`);
+  check('V46', 'css/backgrounds.css 存在且 ≤ 120 行',
+    bgCss.split('\n').length <= 120, `${bgCss.split('\n').length} 行`);
+  const bgMod = await import(pathToFileURL(join(ROOT, 'js/backgrounds.js')).href);
+  const bgList = bgMod.BACKGROUNDS || [];
+  check('V46', 'BACKGROUNDS 有 3 套背景', bgList.length === 3, `${bgList.length} 套`);
+  check('V46', '背景 id 為 paper / clouds / kinmen-sea',
+    JSON.stringify(bgList.map((b) => b.id)) === JSON.stringify(['paper', 'clouds', 'kinmen-sea']));
+  check('V46', '背景名稱正確（溫潤手帳紙紋 / 雲海浮島 / 金門海天遠景）',
+    bgList.map((b) => b.name).join('|') === '溫潤手帳紙紋|雲海浮島|金門海天遠景');
+  check('V46', '背景價格正確（0 / 600 / 1800）',
+    JSON.stringify(bgList.map((b) => b.cost)) === JSON.stringify([0, 600, 1800]));
+  check('V46', '背景圖檔路徑正確且皆存在',
+    bgList.every((b) => b.img === `./assets/backgrounds/bg-${b.id === 'kinmen-sea' ? 'kinmen-sea' : b.id}.jpg`
+      && exists(b.img.replace('./', ''))));
+  check('V46', 'paper 不套時段濾鏡（tinted:false）、其餘 tinted:true',
+    bgList[0].tinted === false && bgList[1].tinted === true && bgList[2].tinted === true);
+
+  // ── 2. 資料持久化（不更動 DB_VERSION） ──
+  check('V46', 'DB_VERSION 未變更（仍為 1）', config.APP.dbVersion === 1 || config.APP.schemaVersion === 1,
+    String(config.APP.dbVersion ?? config.APP.schemaVersion));
+  check('V46', 'storage.js 有 profile.background 與 profile.unlockedBackgrounds',
+    /background:\s*'paper'/.test(storageSrc46) && /unlockedBackgrounds:\s*\['paper'\]/.test(storageSrc46));
+  check('V46', 'storage.js 有 purchaseBackground / setActiveBackground',
+    /export async function purchaseBackground/.test(storageSrc46)
+    && /export async function setActiveBackground/.test(storageSrc46));
+  check('V46', '★ 購買背景扣 coins、totalCoins 不動（不倒退里程碑）',
+    /profile\.coins = coins - price/.test(storageSrc46)
+    && !/profile\.totalCoins\s*=\s*coins\s*-/.test(storageSrc46));
+  check('V46', '★ 讀取時兼容舊資料自動補齊 paper',
+    /unlockedBackgrounds/.test(storageSrc46) && /includes\(DEFAULT_BACKGROUND_ID\)/.test(storageSrc46));
+
+  // ── 3. 螢幕空間底圖（零影響 2.5D 縮放與點擊） ──
+  check('V46', '★ .iso-backdrop 是 absolute / inset:0 / pointer-events:none / z-index:0',
+    /\.iso-backdrop\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0[^}]*z-index:\s*0[^}]*pointer-events:\s*none[^}]*background-size:\s*cover/s
+      .test(bgCss.replace(/\n/g, '\n')));
+  check('V46', '★ .iso-backdrop 掛在 #board-wrap 且在 .iso-camera 之外',
+    /getElementById\('board-wrap'\)/.test(bgSrc) && /insertBefore\(node, wrap\.firstChild\)/.test(bgSrc));
+  check('V46', '★ 紙紋置中、雲海與海天遠景靠下（background-position）',
+    /\.iso-backdrop\[data-bg="clouds"\][^{]*\{[^}]*background-position:\s*center bottom/.test(bgCss)
+    && /\.iso-backdrop\[data-bg="kinmen-sea"\][^{]*\{[^}]*background-position:\s*center bottom/.test(bgCss));
+
+  // ── 4. 極淡時段濾鏡 ──
+  check('V46', '★ .iso-backdrop::after 是濾鏡層', /\.iso-backdrop::after\s*\{/.test(bgCss));
+  check('V46', '★ 4 種時段都有濾鏡規則（morning / day / evening / night）',
+    ['time-morning', 'time-day', 'time-evening', 'time-night'].every((c) =>
+      new RegExp(`body\\.${c}\\s+\\.iso-backdrop\\[data-bg="clouds"\\]::after`).test(bgCss)));
+  check('V46', '★ 濾鏡色與透明度正確（0.14 / transparent / 0.20 / 0.24）',
+    /rgba\(255,\s*240,\s*210,\s*0\.14\)/.test(bgCss)
+    && /rgba\(245,\s*168,\s*120,\s*0\.20\)/.test(bgCss)
+    && /rgba\(38,\s*52,\s*82,\s*0\.24\)/.test(bgCss));
+  check('V46', '★ paper 強制不套濾鏡（opacity:0）',
+    /\.iso-backdrop\[data-bg="paper"\]::after\s*\{[^}]*opacity:\s*0/.test(bgCss));
+
+  // ── 5. 主題館接入 ──
+  check('V46', 'index.html 有「🖼️ 城市背景」區塊與 #bg-list',
+    /id="bg-list"/.test(html) && /🖼️ 城市背景/.test(html));
+  check('V46', 'index.html 引入 css/backgrounds.css',
+    /href="\.\/css\/backgrounds\.css"/.test(html));
+  check('V46', 'ui.js 呼叫 renderBackgroundSection / applyStoredBackground',
+    /renderBackgroundSection\(/.test(uiSrc46) && /applyStoredBackground\(\)/.test(uiSrc46));
+  check('V46', '★ ui.js 有背景解鎖的金幣不足提示（還差幾幣）',
+    /還差\s*\$\{[^}]*\}\s*幣/.test(uiSrc46));
+  check('V46', '★ backgrounds.js 不直接碰 indexedDB（資料層唯一）',
+    !/indexedDB/.test(bgSrc));
+
+  // ── 6. PWA 快取 ──
+  check('V46', 'sw.js CACHE_VERSION = silver-city-v18',
+    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc));
+  check('V46', 'sw.js CORE_ASSETS 納入 backgrounds.js / backgrounds.css / bg-paper.jpg',
+    swSrc.includes('./js/backgrounds.js') && swSrc.includes('./css/backgrounds.css')
+    && swSrc.includes('./assets/backgrounds/bg-paper.jpg'));
+  check('V46', '★ sw.js 未預快取另外兩張解鎖圖（走 lazy cache）',
+    !swSrc.includes('./assets/backgrounds/bg-clouds.jpg')
+    && !swSrc.includes('./assets/backgrounds/bg-kinmen-sea.jpg'));
+  check('V46', '★ sw.js 攔截規則涵蓋 assets/backgrounds 的 .jpg',
+    /BG_ASSET_PATTERN/.test(swSrc) && /assets\\\/backgrounds/.test(swSrc)
+    && /BG_ASSET_PATTERN\.test\(url\.pathname\)/.test(swSrc));
 }
 
 /* =========================================================================

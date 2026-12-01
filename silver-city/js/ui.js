@@ -37,6 +37,9 @@ import {
   findMergeCandidates, findMergeGroups, BOARD_SIZE,
 } from './grid.js';
 import { getThemeState, switchTheme, buyTheme, applyBoardPalette } from './theme.js';
+import {
+  applyStoredBackground, switchBackground, buyBackground, renderBackgroundSection,
+} from './backgrounds.js';
 import { checkMilestones, getCurrentTitle } from './milestones.js';
 import { seedFriends, syncFriends, addFriend, updateFriend, removeFriend } from './friends.js';
 import {
@@ -131,6 +134,9 @@ const el = {
   themeModal: $('theme-modal'),
   themeCoins: $('theme-coins'),
   themeList: $('theme-list'),
+
+  // 城市場景背景（js/backgrounds.js）
+  bgList: $('bg-list'),
 
   // 通用確認
   confirmModal: $('confirm-modal'),
@@ -2455,7 +2461,72 @@ async function openThemeGallery() {
     el.themeList.appendChild(card);
   }
 
+  // ★ 城市場景背景區塊（建築風格下方）
+  await renderBackgroundSection(el.bgList, {
+    onSwitch: onSwitchBackground,
+    onBuy: onBuyBackground,
+  });
+
   openModal(el.themeModal, null);
+}
+
+/** ★ 切換城市場景背景（即時套用，不重整頁面） */
+async function onSwitchBackground(bg) {
+  sfxTap();
+  const r = await switchBackground(bg.id);
+  if (!r.ok) {
+    sfxError();
+    toast('這個背景還沒解鎖喔', 'bad');
+    return;
+  }
+  toast(`已換上「${bg.name}」`, 'good');
+  announce(`已切換城市背景：${bg.name}`);
+  await renderBackgroundSection(el.bgList, {
+    onSwitch: onSwitchBackground,
+    onBuy: onBuyBackground,
+  });
+}
+
+/** ★ 購買城市場景背景（大字體防誤觸確認；扣 coins、totalCoins 不動） */
+async function onBuyBackground(bg) {
+  const profile = await getProfile();
+  const coins = Number(profile.coins) || 0;
+  if (coins < bg.cost) {
+    sfxError();
+    toast(`金幣不夠囉，還差 ${bg.cost - coins} 幣，再記錄幾次就有了！`, 'bad');
+    return;
+  }
+  const after = coins - bg.cost;
+  openConfirm({
+    title: `確定要購買【${bg.name}】嗎？`,
+    text:
+      `這個背景要 ${bg.cost} 金幣。\n` +
+      `目前金幣：🪙 ${coins}\n` +
+      `購買後：🪙 ${after}\n\n` +
+      `買了之後就永久擁有了，\n隨時可以切換回來，不會消失喔。`,
+    okLabel: '✅ 確定購買',
+    cancelLabel: '❌ 不用了',
+    onOk: async () => {
+      const r = await buyBackground(bg.id);
+      if (!r.ok) {
+        sfxError();
+        toast(r.reason === 'not-enough'
+          ? `金幣不夠囉，還差 ${r.need} 幣！`
+          : '購買失敗');
+        return;
+      }
+      sfxMilestone();
+      toast(r.alreadyOwned
+        ? `「${bg.name}」已經是您的囉，幫您換上！`
+        : `買到了「${bg.name}」，已經幫您換上囉！`, 'good');
+      announce(`已套用城市背景 ${bg.name}`);
+      await renderTopbar();
+      await renderBackgroundSection(el.bgList, {
+        onSwitch: onSwitchBackground,
+        onBuy: onBuyBackground,
+      });
+    },
+  });
 }
 
 /** 購買主題（大字體防誤觸確認） */
@@ -3041,6 +3112,8 @@ export async function init() {
   bindEvents();
   await renderAll();
   applyBoardPalette(el.board, getTheme(currentThemeId));
+  // ★ 城市場景背景（螢幕空間底圖；套用已存背景）
+  await applyStoredBackground();
   syncLayout();
 
   // ★ 長者「特大字體」偏好（meta.profile.largeText）
@@ -3057,6 +3130,8 @@ export async function init() {
       await syncLargeText();
       await renderAll();
       applyBoardPalette(el.board, getTheme(currentThemeId));
+      // ★ 還原後：場景背景也要重新套用
+      await applyStoredBackground();
     },
     showToast: (message, kind) => toast(message, kind),
     confirm: (options) => openConfirm(options),
