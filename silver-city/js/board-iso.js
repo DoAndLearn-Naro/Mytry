@@ -2,7 +2,7 @@
  * board-iso.js — 2.5D 等距「透明浮空建築群」棋盤（純視圖層抽換，零資料層改動）
  * ---------------------------------------------------------------------------
  * · ★ 無實體底板：一般瀏覽模式背景完全透明（僅編輯模式才顯示 7×7 菱形對齊框線）
- * · ★ 統一微漂浮：建築圖／等級角標／提醒框套用同一段 iso-float（4s、delay 0）→ 接縫絕不裂開
+ * · ★ 統一微漂浮：建築圖／等級角標套用同一段 iso-float（4s、delay 0）→ 接縫絕不裂開
  * · ★ 鏡頭（camera）：.iso-camera 以 translate3d + scale 驅動平移與縮放
  *   · 手機（≤500px）預設 1.60x、桌機 1.15x；範圍 0.80x ～ 3.20x（步進 0.30x）
  *   · 單指拖移 / 雙指捏合 / 桌機滾輪；12px 防手抖門檻（累計位移 < 12px = 點擊）
@@ -149,7 +149,6 @@ export function initBoardIso(ctx) {
   const wrap = boardEl.parentElement;            // ★ #board-wrap（鏡頭視窗）
   let W = 0;
   let cells = [];
-  let reminders = [];
 
   /* ★ 鏡頭層：.iso-camera 包住 .iso-stage（transform = 平移 ＋ 縮放） */
   const camera = document.createElement('div');
@@ -251,10 +250,10 @@ export function initBoardIso(ctx) {
   function markHandled(e) { if (e) e.__scHandled = true; }
   function isHandled(e) { return !!(e && e.__scHandled); }
 
-  /** 縮放鈕與提醒框不參與鏡頭手勢 */
+  /** 縮放鈕不參與鏡頭手勢 */
   function isUiTarget(e) {
     const t = e.target;
-    return !!(t && t.closest && (t.closest('.iso-zoom') || t.closest('.iso-remind')));
+    return !!(t && t.closest && t.closest('.iso-zoom'));
   }
   function onPointerDown(e) {
     if (!wrap || !W || isUiTarget(e)) return;
@@ -395,9 +394,8 @@ export function initBoardIso(ctx) {
   }
 
   /** 設定資料（不畫，畫畫用 render） */
-  function setData(nextCells, nextReminders) {
+  function setData(nextCells) {
     cells = nextCells || [];
-    reminders = nextReminders || [];
   }
   /** 絕對定位（px） */
   function place(node, x, y, w, h, z) {
@@ -454,19 +452,6 @@ export function initBoardIso(ctx) {
     Object.assign(node.style, { left: `${cx}px`, top: `${cy + m.H / 2}px`, zIndex: String((row + col) * 10 + 4) });
     return node;
   }
-  /** 建築頭頂進度提醒框（點一下開該類記事 Step 2；★ 與建築同步漂浮） */
-  function buildReminder(m, r) {
-    const cell = cells[r.row * GRID_SIZE + r.col];
-    if (!cell) return null;
-    const box = isoBuildingBox(m, r.row, r.col, getBaseRatio(ctx.getThemeId(), cell.type, cell.level));
-    const badgeY = box.cy - m.W * (cell.level === 1 ? 0.48 : cell.level === 2 ? 0.68 : 0.78);  // ★ 貼合實際屋頂高度（0/1 不再飄太高）
-    const btn = document.createElement('button');
-    Object.assign(btn, { type: 'button', className: 'iso-remind iso-float', textContent: `${r.current}/${r.target}` });
-    Object.assign(btn.style, { left: `${box.cx}px`, top: `${Math.max(20, badgeY)}px`, zIndex: '200' });
-    btn.setAttribute('aria-label', `${r.name}今天已完成 ${r.current} 次，共 ${r.target} 次。點一下記錄`);
-    btn.addEventListener('click', (e) => { e.stopPropagation(); ctx.onReminderClick(r.type); });
-    return btn;
-  }
   /** 重畫整座浮空建築群 */
   function render() {
     if (!W) return;
@@ -496,10 +481,6 @@ export function initBoardIso(ctx) {
         layer.badges.appendChild(buildLevelBadge(m, row, col, cell));
       }
     }
-    reminders.forEach((r) => {
-      const badge = buildReminder(m, r);
-      if (badge) layer.badges.appendChild(badge);
-    });
     // ★ 空城引導（0 棟建築 → 顯示極淡輪廓 + 短文字；≥1 棟 → 自動隱藏）
     const occupied = cells.filter(Boolean).length;
     guide.hidden = occupied > 0;

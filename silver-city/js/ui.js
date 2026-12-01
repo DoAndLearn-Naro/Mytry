@@ -249,7 +249,6 @@ const iso = initBoardIso({
   getBuildingImagePath: (type, level) => getBuildingImagePath(currentThemeId, type, level),
   getBuildingEmoji: (type, level) => getBuilding(type, level).emoji,
   onTileClick: (row, col, cell) => onCellClick(cell, row * BOARD_SIZE + col),
-  onReminderClick: (type) => { sfxTap(); openNoteStep2(type); },
   getMovingPos: () => (movingCell ? { row: movingCell.row, col: movingCell.col } : null),
   getFriendsEl: () => el.friends,
 });
@@ -440,9 +439,8 @@ function onCellClick(cell, index) {
  */
 async function renderBoard() {
   const board = await getBoard();
-  // ★ 建築頭頂進度提醒框（僅一般瀏覽模式）
-  const reminders = await collectReminders(board);
-  iso.setData(board, reminders);
+  // ★ 更新 island 上建築與 Lv 角標狀態（不重繪整張圖）
+  iso.setData(board);
 
   const stats = boardStats(board);
   const candidates = findMergeCandidates(board);
@@ -482,45 +480,6 @@ async function renderBoard() {
   }
   // ★ 棋盤要依「頂列 + 底部三鍵的剩餘高度」等比縮放（會重畫整座浮空島）
   fitBoard();
-}
-
-/**
- * ★ 建築頭頂進度提醒框的資料。
- * 對象：今日尚未達標（current_count < target 且 !granted）的類別。
- * 位置：該類別**最高等級**建築上方；同級多棟時取 row 最小、其次 col 最小的那 1 棟。
- */
-async function collectReminders(board) {
-  const out = [];
-  // 搬家／放置模式 → 不顯示（降躁）
-  if (movingCell || placingItem) return out;
-
-  const todayKey = localDateKey();
-  const rows = await getProgressByDate(todayKey);
-  const progressMap = new Map(rows.map((r) => [r.type, r]));
-
-  for (const category of CATEGORIES) {
-    const p = progressMap.get(category.type);
-    if (!p) continue;
-    if (p.granted) continue;                       // 已達標 → 不顯示
-    if (p.current_count >= p.target) continue;     // 已達標 → 不顯示
-
-    // 找該類別最高等級建築（同級取 row 最小、其次 col 最小）
-    const cells = board
-      .filter((c) => c && c.type === category.type)
-      .sort((a, b) => (b.level - a.level) || (a.row - b.row) || (a.col - b.col));
-    if (!cells.length) continue;                   // 棋盤上沒有該類別建築 → 不顯示
-
-    const target = cells[0];
-    out.push({
-      type: category.type,
-      name: category.name,
-      current: p.current_count,
-      target: p.target,
-      row: target.row,
-      col: target.col,
-    });
-  }
-  return out;
 }
 
 /* =========================================================================

@@ -12,7 +12,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /* ===== 快取版號單一常數：Service Worker 升版僅需修改此一行 ===== */
-const EXPECTED_CACHE_VERSION = 'silver-city-v19';
+const EXPECTED_CACHE_VERSION = 'silver-city-v20';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -707,12 +707,7 @@ section('V27 / V28 — 等級角標與提醒框');
   check('V27', 'board-iso.js 會建立等級角標', /iso-lv/.test(isoSrc));
   check('V27', 'CSS 有高對比等級角標', /\.iso-lv\s*\{[^}]*color:\s*#fff/.test(cssAll2));
   check('V27', 'AGENTS 有等級角標規定', /等級角標/.test(agents));
-  check('V27', 'board-iso.js 有建築頭頂進度提醒框', /iso-remind/.test(isoSrc));
-  check('V27', '提醒框取「最高等級、同級取 row 最小」的建築',
-    /b\.level - a\.level/.test(uiSrc2) && /a\.row - b\.row/.test(uiSrc2));
 
-  check('V28', '提醒框在搬家／放置模式下不顯示',
-    /if \(movingCell \|\| placingItem\) return;/.test(uiSrc2));
   check('V28', '搬家／放置模式會隱藏朋友 NPC',
     /el\.friends\.classList\.add\('is-hidden'\)/.test(uiSrc2)
     && /el\.friends\.classList\.remove\('is-hidden'\)/.test(uiSrc2));
@@ -1401,8 +1396,8 @@ section('V41 — 2.5D 無縫浮空島棋盤');
   check('V41', '★ 統一微漂浮動畫 iso-float（translateY(-6px)、4s、infinite、delay 0）',
     /@keyframes\s+iso-float/.test(isoCss) && /translateY\(-6px\)/.test(isoCss)
     && /animation:\s*iso-float 4s ease-in-out infinite/.test(isoCss) && /animation-delay:\s*0s/.test(isoCss));
-  check('V41', '★ 建築／角標／提醒框都套用 iso-float（同步漂浮）',
-    /iso-building__float/.test(isoCss) && /iso-lv iso-float/.test(isoSrc) && /iso-remind iso-float/.test(isoSrc));
+  check('V41', '★ 建築／角標都套用 iso-float（同步漂浮）',
+    /iso-building__float/.test(isoCss) && /iso-lv iso-float/.test(isoSrc));
   check('V41', '★ 編輯模式（.is-placing / .is-moving）暫停漂浮',
     /\.board\.is-placing \.iso-float/.test(isoCss) && /\.board\.is-moving \.iso-float/.test(isoCss));
   check('V41', '★ prefers-reduced-motion 停用漂浮',
@@ -1418,7 +1413,6 @@ section('V41 — 2.5D 無縫浮空島棋盤');
     /iso-empty-guide/.test(isoSrc) && /iso-empty-guide/.test(isoCss) && /蓋下第一棟建築/.test(isoSrc));
   check('V41', '等級角標 z-index = (r+c)*10 + 4',
     /\(row \+ col\) \* 10 \+ 4/.test(isoSrc));
-  check('V41', '提醒框 z-index = 200', /zIndex:\s*'200'/.test(isoSrc));
   check('V41', 'NPC 疊層 z-index = 180', /z-index:\s*180/.test(isoCss));
   check('V41', 'ui.js 透過 ctx 呼叫 board-iso（initBoardIso）',
     /initBoardIso\(/.test(uiSrc11) && /onTileClick/.test(uiSrc11));
@@ -1539,9 +1533,9 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /\.iso-lv\s*\{[^}]*pointer-events:\s*none/.test(isoCss)
     && /\.iso-grid\s*\{[^}]*pointer-events:\s*none/.test(isoCss)
     && /\.iso-empty[^{]*\{[^}]*pointer-events:\s*none/.test(isoCss));
-  check('V42', '★ 只有 .iso-remind 與縮放鈕可點',
-    /\.iso-remind\s*\{[^}]*pointer-events:\s*auto/.test(isoCss)
-    && /\.iso-zoom__btn/.test(isoCss));
+  check('V42', '★ 棋盤內僅 .iso-zoom__btn 可點，且已無 .iso-remind 浮動提醒框',
+    /\.iso-zoom__btn/.test(isoCss)
+    && !/iso-remind/.test(isoCss) && !/iso-remind/.test(isoSrc));
   check('V42', '★ .iso-tile 嚴格貼齊 W × H（min-width/height: 0、padding: 0）',
     /\.iso-tile\s*\{[^}]*min-width:\s*0/.test(isoCss)
     && /\.iso-tile\s*\{[^}]*min-height:\s*0/.test(isoCss)

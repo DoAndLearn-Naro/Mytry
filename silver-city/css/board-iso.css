@@ -122,7 +122,7 @@
   pointer-events: none;
 }
 
-/* ★ 統一微漂浮：建築圖 + 等級角標 + 提醒框 → 完全同步（delay 0s），接縫絕不裂開 */
+/* ★ 統一微漂浮：建築圖 + 等級角標 → 完全同步（delay 0s），接縫絕不裂開 */
 .iso-float {
   animation: iso-float 4s ease-in-out infinite;
   animation-delay: 0s;
@@ -137,49 +137,21 @@
    ★ 等比縮放依「單格寬度 --iso-w」（單格寬度由 board-iso.js 注入 .iso-stage），不吃 --font-scale */
 .iso-lv {
   position: absolute;
-  translate: -50% 0;
-  padding: 1px 4px;
+  translate: -50% -115%;
+  padding: 0.5px 3.5px;
   min-width: 0;
   min-height: 0;
   border-radius: 999px;
   background: var(--c-ink);
   color: #fff;
-  font-size: clamp(6px, calc(var(--iso-w, 52px) * 0.135), 9.5px);
+  font-size: clamp(5.5px, calc(var(--iso-w, 52px) * 0.115), 8.2px);
   font-weight: 800;
-  line-height: 1.15;
+  line-height: 1.1;
   letter-spacing: 0.02em;
   white-space: nowrap;
   pointer-events: none;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
-
-/* ★ 建築頭頂進度提醒框（如 1/3；點一下開該類記事 Step 2）
-   ★ 等比縮放依「單格寬度 --iso-w」，不吃 --font-scale；熱區靠 ::after 擴大（視覺不變大） */
-.iso-remind {
-  position: absolute;
-  translate: -50% -100%;
-  min-width: 0;
-  min-height: 0;
-  padding: 1.5px 5.5px;
-  border: 2px solid #1e5c30;
-  border-radius: 999px;
-  background: var(--c-accent);
-  color: #fff;
-  font-size: clamp(7px, calc(var(--iso-w, 52px) * 0.165), 11px);
-  font-weight: 800;
-  line-height: 1.15;
-  cursor: pointer;
-  white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
-  pointer-events: auto;   /* ★ 唯一可點的棋盤內元素 */
-}
-/* ★ 擴大觸控熱區（±6px），但不撐大視覺外觀 */
-.iso-remind::after {
-  content: '';
-  position: absolute;
-  inset: -6px;
-}
-.iso-remind:active { scale: 0.92; }
 
 /* 放置模式：空地發光菱形（發光跟著菱形走） */
 .board.is-placing .iso-tile--empty {
