@@ -33,6 +33,10 @@
   --fs-h1:     32px;
   --fs-num:    40px;
 
+  /* ---------- ★ 長者「特大字體」倍率 ---------- */
+  /* 1 = 標準；1.18 = 開啟（html.is-large-text） */
+  --font-scale: 1;
+
   /* ---------- 尺寸 ---------- */
   --tap-min:      48px;
   --tap-primary:  56px;
@@ -47,6 +51,39 @@
   --font: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", "Heiti TC",
           "Hiragino Sans", system-ui, -apple-system, sans-serif;
 }
+
+/* ==========================================================================
+   ★ 長者「特大字體」開關（html.is-large-text）
+   --------------------------------------------------------------------------
+   · --font-scale = 1（預設）/ 1.18（開啟）
+   · 只放大「主要正文 / 按鈕 / 彈窗標題 / 清單文字」
+   · ★ 不動頂列、底部三鍵列與棋盤 → 主畫面維持零捲動、棋盤比例不崩壞
+   ========================================================================== */
+html.is-large-text { --font-scale: 1.18; }
+
+html.is-large-text body { font-size: calc(var(--fs-body) * var(--font-scale)); }
+html.is-large-text .btn { font-size: calc(var(--fs-btn) * var(--font-scale)); }
+html.is-large-text .modal__title { font-size: calc(var(--fs-h3) * var(--font-scale)); }
+html.is-large-text .menu__item-label { font-size: calc(var(--fs-h3) * var(--font-scale)); }
+html.is-large-text .menu__item-desc { font-size: calc(var(--fs-note) * var(--font-scale)); }
+html.is-large-text .timeline__name { font-size: calc(var(--fs-body) * var(--font-scale)); }
+html.is-large-text .timeline__daylabel { font-size: calc(var(--fs-h3) * var(--font-scale)); }
+html.is-large-text .timeline__stat-label { font-size: calc(var(--fs-note) * var(--font-scale)); }
+html.is-large-text .note__cat-label { font-size: calc(var(--fs-h3) * var(--font-scale)); }
+html.is-large-text .field__label { font-size: calc(var(--fs-note) * var(--font-scale)); }
+html.is-large-text .field__input { font-size: calc(var(--fs-body) * var(--font-scale)); }
+html.is-large-text .dedupe__text { font-size: calc(var(--fs-h3) * var(--font-scale)); }
+
+/* ==========================================================================
+   ★ 時間感知日夜背景（純 CSS；class 由 js/extras.js 依本機時段切換）
+   --------------------------------------------------------------------------
+   · time-morning 05–10 ｜ time-day 11–16 ｜ time-evening 17–19 ｜ time-night 20–04
+   · ★ 全部維持「淺色暖調」→ 文字對比不變、暗色建築外框不會吃掉細節
+   ========================================================================== */
+body.time-morning { --c-bg: linear-gradient(180deg, #fdf7ec 0%, #f6efe2 100%); }
+body.time-day { --c-bg: linear-gradient(180deg, #f8f4ee 0%, #f5f1ee 100%); }
+body.time-evening { --c-bg: linear-gradient(180deg, #fbeadf 0%, #f4dfd3 100%); }
+body.time-night { --c-bg: linear-gradient(180deg, #eceae6 0%, #e3e0da 100%); }
 
 /* ---------- reset ---------- */
 *, *::before, *::after { box-sizing: border-box; }

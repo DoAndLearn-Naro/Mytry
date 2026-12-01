@@ -1307,8 +1307,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v14）',
-    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc));
+  check('V40', 'CACHE_VERSION 已遞增（silver-city-v15）',
+    /CACHE_VERSION = 'silver-city-v15'/.test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1329,8 +1329,9 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
   const dbTouch = newFiles.filter((f) => /indexedDB/.test(read(f)));
   check('V40', '新模組不直接碰 indexedDB', dbTouch.length === 0, dbTouch.join(', '));
 
-  // ── 11. 每個新檔的行數上限（★ postcard.js 因加入預覽彈窗＋雙模式排版而放寬到 400） ──
-  const lineLimit = { 'js/postcard.js': 400, 'js/backup.js': 250, 'js/onboarding.js': 250 };
+  // ── 11. 每個新檔的行數上限 ──
+  // ★ backup.js 因加入「隱藏彩蛋：展示用範例城市」（buildDemoSnapshot + 密碼框）而放寬到 560
+  const lineLimit = { 'js/postcard.js': 400, 'js/backup.js': 560, 'js/onboarding.js': 250 };
   for (const f of newFiles) {
     const lines = read(f).split('\n').length;
     check('V40', `${f} 不超過 ${lineLimit[f]} 行`, lines <= lineLimit[f], `${lines} 行`);
@@ -1574,13 +1575,14 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /visibility:\s*hidden/.test(layoutCss2) && /pointer-events:\s*none/.test(layoutCss2));
   check('V42', '★ 朋友名單 0 人 → 步道完全收合',
     /\.npc-walkway\.is-empty/.test(layoutCss2) && /is-empty/.test(uiSrc12));
-  check('V42', '★ 氣泡橫向單行（white-space: nowrap）且可平移避開螢幕邊界',
-    /\.friend__bubble\s*\{[^}]*white-space:\s*nowrap/.test(read('css/components.css'))
+  check('V42', '★ 氣泡長句可折行（white-space: normal + 2 行上限）且可平移避開螢幕邊界',
+    /\.friend__bubble\s*\{[^}]*white-space:\s*normal/.test(read('css/components.css'))
+    && /-webkit-line-clamp:\s*2/.test(read('css/components.css'))
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v14',
-    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc2));
+  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v15',
+    /CACHE_VERSION = 'silver-city-v15'/.test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
@@ -1698,8 +1700,8 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
     /async function renderCityName\(/.test(uiSrc13) && /await renderCityName\(\);/.test(uiSrc13));
 
   // ── 6. 快取升版 ──
-  check('V43', '★ sw.js CACHE_VERSION = silver-city-v14',
-    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc3));
+  check('V43', '★ sw.js CACHE_VERSION = silver-city-v15',
+    /CACHE_VERSION = 'silver-city-v15'/.test(swSrc3));
 }
 
 /* =========================================================================
@@ -1808,8 +1810,104 @@ section('V44 — 合併拖移 / 平移 Clamp / 選擇合併 / 滿地防死鎖');
     && /id="merge-all"/.test(html4));
 
   // ── 5. 快取升版 ──
-  check('V44', '★ sw.js CACHE_VERSION = silver-city-v14',
-    /CACHE_VERSION = 'silver-city-v14'/.test(swSrc4));
+  check('V44', '★ sw.js CACHE_VERSION = silver-city-v15',
+    /CACHE_VERSION = 'silver-city-v15'/.test(swSrc4));
+}
+
+/* =========================================================================
+   V45 — 期末 Demo 精進包（彩蛋範例城市 / 特大字體 / 打卡月曆 / 日夜背景 / PWA 安裝）
+   ========================================================================= */
+section('V45 — 期末 Demo 精進包');
+{
+  const extrasSrc = read('js/extras.js');
+  const backupSrc45 = read('js/backup.js');
+  const uiSrc45 = read('js/ui.js');
+  const baseCss45 = read('css/base.css');
+  const compCss45 = read('css/components.css');
+  const html45 = read('index.html');
+  const swSrc45 = read('sw.js');
+
+  // ── 1. js/extras.js（≤180 行）──
+  const extrasLines = extrasSrc.split('\n').length;
+  check('V45', 'js/extras.js 存在且 ≤ 180 行',
+    exists('js/extras.js') && extrasLines <= 180, `${extrasLines} 行`);
+  check('V45', 'extras.js 不直接碰 indexedDB / localStorage',
+    !/indexedDB/.test(extrasSrc) && !/localStorage|sessionStorage/.test(extrasSrc));
+  check('V45', 'extras.js 零根路徑斜線', !/["']\/assets\//.test(extrasSrc) && !/["']\/sw\.js/.test(extrasSrc));
+  check('V45', 'extras.js 有打卡月曆與連續天數',
+    /export function renderCheckin/.test(extrasSrc) && /export function computeStreak/.test(extrasSrc)
+    && /已連續紀錄/.test(extrasSrc));
+  check('V45', 'extras.js 有日夜背景 class 切換（4 種）',
+    /export function applyTimeOfDay/.test(extrasSrc)
+    && ['time-morning', 'time-day', 'time-evening', 'time-night'].every((c) => extrasSrc.includes(c)));
+  check('V45', 'extras.js 攔截 beforeinstallprompt 且支援 iOS 引導卡',
+    /beforeinstallprompt/.test(extrasSrc) && /install-guide/.test(extrasSrc)
+    && /display-mode: standalone/.test(extrasSrc));
+
+  // ── 2. 隱藏彩蛋：展示用範例城市 ──
+  check('V45', 'backup.js 有 buildDemoSnapshot（完整範例備份）',
+    /export function buildDemoSnapshot/.test(backupSrc45));
+  check('V45', '★ 範例快照含 18 棟建築 + 2 組可合併組合',
+    /DEMO_BUILDINGS/.test(backupSrc45) && /'water', 1\]/.test(backupSrc45)
+    && /'medicine', 2\]/.test(backupSrc45));
+  check('V45', '★ 範例快照設定城鎮名稱 / 主題 / 金幣 / 教學旗標',
+    /金門示範小鎮/.test(backupSrc45) && /value: 'kinmen'/.test(backupSrc45)
+    && /coins: 320/.test(backupSrc45) && /totalCoins: 860/.test(backupSrc45)
+    && /'onboardingDone', value: true/.test(backupSrc45));
+  check('V45', '★ 範例快照產生 5 天生活紀錄（含 6 大類）',
+    /DEMO_DAY_PLAN/.test(backupSrc45) && /medicine/.test(backupSrc45)
+    && /water/.test(backupSrc45) && /vault/.test(backupSrc45)
+    && /garden/.test(backupSrc45) && /social/.test(backupSrc45)
+    && /wellness/.test(backupSrc45));
+  check('V45', '★ 彩蛋觸發：標題 2 秒內連點 3 次（不用 window.prompt）',
+    /setupSecretTitle/.test(backupSrc45) && /clicks\.length >= 3/.test(backupSrc45)
+    && /window\.prompt/.test(backupSrc45) === false);
+  check('V45', '★ 密碼 admin（去前後空白）+ 錯密碼溫和提示',
+    /DEMO_PASSWORD = 'admin'/.test(backupSrc45) && /\.trim\(\)/.test(backupSrc45)
+    && /demoPasswordWrong/.test(backupSrc45));
+  check('V45', '★ 彩蛋複用既有原子還原流程（applyBackup / importAll replace）',
+    /await applyBackup\(snapshot\)/.test(backupSrc45) && /importAll\(data, 'replace'\)/.test(backupSrc45));
+
+  // ── 3. 特大字體開關 ──
+  check('V45', '★ base.css 定義 --font-scale（1 / 1.18）',
+    /--font-scale:\s*1;/.test(baseCss45) && /html\.is-large-text\s*\{[^}]*--font-scale:\s*1\.18/.test(baseCss45));
+  check('V45', '★ 特大字體持久化於 meta.profile.largeText',
+    /updateProfile\(\{ largeText: next \}\)/.test(uiSrc45) && /largeText/.test(uiSrc45));
+  check('V45', '★ 選單有「🔍 特大字體（開／關）」開關列',
+    /🔍 特大字體（開／關）/.test(uiSrc45));
+  check('V45', '★ 特大字體狀態於重整後保留（init 時 syncLargeText）',
+    /async function syncLargeText/.test(uiSrc45) && /await syncLargeText\(\)/.test(uiSrc45));
+
+  // ── 4. 打卡月曆 ──
+  check('V45', '★ index.html 有打卡月曆容器 #history-checkin',
+    /id="history-checkin"/.test(html45));
+  check('V45', '★ 生活紀錄頁頂部渲染月曆（renderCheckin）',
+    /renderCheckin\(el\.historyCheckin/.test(uiSrc45));
+  check('V45', '★ 月曆有暖綠點 / 暖金點 / 今日外框樣式',
+    /\.checkin__dot\b/.test(compCss45) && /\.checkin__dot\.is-gold/.test(compCss45)
+    && /\.checkin__day\.is-today/.test(compCss45));
+
+  // ── 5. 日夜背景 ──
+  check('V45', '★ base.css 有 4 種時段背景 class',
+    ['time-morning', 'time-day', 'time-evening', 'time-night'].every((c) => baseCss45.includes(`.${c} {`)));
+  check('V45', '★ 日夜背景不刺眼（皆為淺色暖調漸層，非全黑）',
+    /time-night\s*\{[^}]*linear-gradient/.test(baseCss45)
+    && !/time-night\s*\{[^}]*#000/i.test(baseCss45));
+
+  // ── 6. PWA 安裝按鈕 ──
+  check('V45', '★ index.html 有「📲 加到手機桌面」按鈕與引導卡',
+    /id="install-btn"/.test(html45) && /id="install-guide"/.test(html45)
+    && /加到手機桌面/.test(html45));
+  check('V45', '★ 引導卡為 2 步驟（分享圖示 → 加入主畫面）',
+    /分享/.test(html45) && /加入主畫面/.test(html45));
+  check('V45', '★ ui.js 呼叫 initExtras（啟動安裝 + 日夜背景）',
+    /initExtras\(\)/.test(uiSrc45));
+
+  // ── 7. 快取升版 ──
+  check('V45', 'sw.js CACHE_VERSION = silver-city-v15',
+    /CACHE_VERSION = 'silver-city-v15'/.test(swSrc45));
+  check('V45', 'sw.js CORE_ASSETS 納入 js/extras.js',
+    swSrc45.includes('./js/extras.js'));
 }
 
 /* =========================================================================

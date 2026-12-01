@@ -322,6 +322,8 @@
       <button class="btn btn--primary btn--block" id="btn-postcard" type="button">
         🖼️ 分享今日明信片
       </button>
+      <!-- ★ 本月打卡月曆 ＋ 🔥 連續紀錄天數（js/extras.js 渲染） -->
+      <div class="checkin" id="history-checkin"></div>
       <div class="timeline__stats" id="history-stats"></div>
       <div class="timeline" id="history-list"></div>
     </div>
@@ -381,6 +383,16 @@
     </header>
 
     <div class="modal__body">
+      <!-- ★ 「📲 加到手機桌面」（Standalone 模式由 js/extras.js 自動隱藏） -->
+      <div class="install">
+        <button class="install__btn" id="install-btn" type="button" hidden>
+          📲 加到手機桌面
+        </button>
+        <div class="install__guide" id="install-guide" hidden>
+          <p>① 點瀏覽器下方的「分享」圖示 📤</p>
+          <p>② 往下滑選擇「加入主畫面」</p>
+        </div>
+      </div>
       <div class="menu__list" id="menu-list"></div>
     </div>
   </div>

@@ -11,7 +11,7 @@
  *   避免初次安裝時下載 24 張圖；Emoji Fallback 保證未快取時也不會破圖。
  * ========================================================================= */
 
-const CACHE_VERSION = 'silver-city-v14';
+const CACHE_VERSION = 'silver-city-v15';
 
 const CORE_ASSETS = [
   './',
@@ -39,6 +39,7 @@ const CORE_ASSETS = [
   './js/postcard.js',
   './js/backup.js',
   './js/onboarding.js',
+  './js/extras.js',
   './js/ui.js',
   './js/board-iso.js',
   './icons/icon.svg',

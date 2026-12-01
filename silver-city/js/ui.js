@@ -25,7 +25,7 @@ import {
   getCollection, getFriends, putFriend, markWarehousePlaced,
   moveOrSwapBuilding, mergeOnePair, getMedicineSnooze, setMedicineSnooze, clearMedicineSnooze,
   getProgressByDate, getAllLogs, getAllWarehouse, getGrid,
-  exportAll, importAll, getCityName, setCityName,
+  exportAll, importAll, getCityName, setCityName, updateProfile,
 } from './storage.js';
 import {
   getTodayProgress, ensureToday, commitRecord, refreshMedicineTarget, setManualTarget,
@@ -53,6 +53,7 @@ import { initPostcard, sharePostcardCanvas, renderPostcardCanvas, POSTCARD_MODE_
 import { initBoardIso, ISO } from './board-iso.js';
 import { initBackup, openBackupPage } from './backup.js';
 import { initOnboarding, maybeShowOnboarding, showOnboarding } from './onboarding.js';
+import { initExtras, renderCheckin } from './extras.js';
 
 /* ---------------------------------------------------------------------------
    DOM 參考
@@ -157,6 +158,7 @@ const el = {
   historyModal: $('history-modal'),
   historyStats: $('history-stats'),
   historyList: $('history-list'),
+  historyCheckin: $('history-checkin'),
   btnPostcard: $('btn-postcard'),
 
   // ★ 明信片預覽確認彈窗
@@ -1966,6 +1968,7 @@ function openMenu() {
     { label: '🏆 收藏圖鑑', desc: '退休的建築都在這裡', action: async () => { closeModal(el.menuModal); await renderCollection(); openModal(el.collectionModal, null); } },
     { label: '👥 朋友名單', desc: '來陪你聊天的人', action: async () => { closeModal(el.menuModal); await showFriendsList(); } },
     { label: '🔊 音效', desc: '開關提示聲', action: async () => { closeModal(el.menuModal); await toggleSound(); } },
+    { label: '🔍 特大字體（開／關）', desc: '字體再大一些，看得更清楚', action: async () => { closeModal(el.menuModal); await toggleLargeText(); } },
   ];
 
   for (const item of items) {
@@ -2063,6 +2066,10 @@ async function renderHistory() {
   const newBuildings = warehouse.filter((w) => isToday(w.grantedAt)).length;
   const upgraded = grid.filter((c) => (Number(c.level) || 1) >= 2 && isToday(c.placedAt)).length;
 
+  // ── ★ 本月打卡月曆 ＋ 🔥 連續紀錄天數（時間軸上方）──
+  renderCheckin(el.historyCheckin, logs, todayKey);
+
+  // ── 統計 ──
   el.historyStats.innerHTML = '';
   const stats = [
     { num: todayLogs.length, label: '今日完成事項' },
@@ -2325,6 +2332,38 @@ async function toggleSound() {
   await updateSettings({ soundOn: next });
   setSoundOn(next);
   toast(next ? '🔊 音效開了' : '🔇 音效關了');
+}
+
+/* =========================================================================
+   ★ 長者「特大字體」開關（持久化於 meta.profile.largeText）
+   --------------------------------------------------------------------------
+   · 套用方式：html.is-large-text → css/base.css 的 --font-scale = 1.18
+   · ★ 只放大正文／按鈕／彈窗標題／清單文字 → 主畫面零捲動、棋盤比例不變
+   ========================================================================== */
+
+/** 目前是否為特大字體（記憶體快取，啟動時由 profile 同步） */
+let largeTextOn = false;
+
+/** 套用／移除特大字體 class */
+function applyLargeTextClass(on) {
+  largeTextOn = !!on;
+  document.documentElement.classList.toggle('is-large-text', largeTextOn);
+}
+
+/** 由 profile 讀取 largeText 並套用（啟動 / 還原後呼叫） */
+async function syncLargeText() {
+  const profile = await getProfile();
+  applyLargeTextClass(profile.largeText === true);
+  return largeTextOn;
+}
+
+/** 切換特大字體（選單開關列） */
+async function toggleLargeText() {
+  const next = !largeTextOn;
+  await updateProfile({ largeText: next });
+  applyLargeTextClass(next);
+  toast(next ? '🔍 特大字體開囉，字變大了！' : '🔍 特大字體關囉，字恢復正常');
+  announce(next ? '已開啟特大字體' : '已關閉特大字體');
 }
 
 /* =========================================================================
@@ -3004,17 +3043,30 @@ export async function init() {
   applyBoardPalette(el.board, getTheme(currentThemeId));
   syncLayout();
 
+  // ★ 長者「特大字體」偏好（meta.profile.largeText）
+  await syncLargeText();
+
   // ★ Phase 3 下半：模組初始化接線（明信片 / 備份還原 / 首次使用導覽）
   const moduleCtx = {
     storage: { exportAll, importAll },
     getState: () => ({ themeId: currentThemeId }),
-    onRestored: async () => { await renderAll(); },
+    onRestored: async () => {
+      // ★ 還原後：主題 / 特大字體 / 畫面全部重新同步
+      const st = await getThemeState();
+      currentThemeId = st.activeId;
+      await syncLargeText();
+      await renderAll();
+      applyBoardPalette(el.board, getTheme(currentThemeId));
+    },
     showToast: (message, kind) => toast(message, kind),
     confirm: (options) => openConfirm(options),
   };
   initPostcard(moduleCtx);
   initBackup(moduleCtx);
   initOnboarding(moduleCtx);
+
+  // ★ 期末 Demo 精進包（打卡月曆 / 日夜暖調背景 / PWA 安裝按鈕）
+  initExtras();
 
   // ★ 延後提醒：檢查是否已到期
   await checkSnooze();

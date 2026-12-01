@@ -504,18 +504,132 @@
    ★ NPC 提醒氣泡（2.5D 島嶼疊層；覆寫 city.css 的直柱版）
    · 緊湊「橫向單行膠囊」：今天還沒吃藥喔 不再變成直柱遮住中央建築
    · bottom: calc(100% + 4px) → 貼在 NPC 頭頂正上方、水平置中
-   · max-width: min(220px, 76vw) → 左右邊界保護，375px 窄螢幕也不會切出畫面外
+   · ★ 長句安全：white-space: normal + overflow-wrap: anywhere
+     → 短句仍是單行膠囊，長句會在圓角框內自然折行（最多 2 行）
+   · max-width: min(230px, 78vw) → 左右邊界保護，375px 窄螢幕也不會切出畫面外
    · --bubble-shift → 靠邊的朋友把氣泡往內推（保持左右邊界不切出螢幕）
    · pointer-events: none → 永不攔截點擊
    ========================================================================== */
+.friends .friend__bubble {
+  white-space: normal;
+  width: max-content;
+  max-width: min(230px, 78vw);
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.35;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 .friends.iso-npcs .friend__bubble {
   position: absolute; left: 50%; right: auto; top: auto; bottom: calc(100% + 4px);
   transform: translateX(calc(-50% + var(--bubble-shift, 0px)));
-  display: inline-block; width: max-content;
-  max-width: min(220px, 76vw); padding: 5px 12px; border-radius: 999px;
-  font-size: 15px; line-height: 1.3; white-space: nowrap; text-align: center;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  width: max-content; max-width: min(230px, 78vw);
+  padding: 5px 12px; border-radius: 999px;
+  font-size: 15px; line-height: 1.35; white-space: normal; overflow-wrap: anywhere; text-align: center;
   pointer-events: none;
 }
+
+/* ==========================================================================
+   ★ 隱藏彩蛋：示範密碼輸入框（資料備份標題連點 3 次）
+   ========================================================================== */
+.demo-pass {
+  margin-top: 14px;
+  padding: 14px;
+  border: 2px dashed var(--c-brand);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+}
+.demo-pass .field__label { margin-bottom: 6px; }
+.demo-pass .btn { margin-top: 10px; }
+
+/* ==========================================================================
+   ★ 本月打卡月曆 ＋ 連續天數（js/extras.js 渲染）
+   ========================================================================== */
+.checkin {
+  margin-bottom: 16px;
+}
+.checkin__title {
+  font-size: var(--fs-h3);
+  font-weight: 800;
+  margin-bottom: 8px;
+}
+.checkin__grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+}
+.checkin__wd {
+  text-align: center;
+  font-size: var(--fs-note);
+  font-weight: 700;
+  color: var(--c-ink-soft);
+}
+.checkin__day {
+  position: relative;
+  aspect-ratio: 1 / 1;
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  font-size: var(--fs-note);
+  font-weight: 700;
+  color: var(--c-ink);
+}
+.checkin__day.is-blank { background: transparent; }
+.checkin__day.is-today {
+  outline: 3px solid var(--c-focus);
+  outline-offset: 1px;
+}
+.checkin__dot {
+  position: absolute;
+  bottom: 5px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c-accent);
+}
+.checkin__dot.is-gold { background: var(--c-gold); }
+
+/* ==========================================================================
+   ★ 加到手機桌面（js/extras.js）
+   ========================================================================== */
+.install {
+  margin-bottom: 12px;
+}
+.install__btn {
+  width: 100%;
+  min-height: var(--tap-primary);
+  border: 2px solid var(--c-brand);
+  border-radius: var(--radius);
+  background: var(--c-surface);
+  color: var(--c-brand-dark);
+  font-size: var(--fs-body);
+  font-weight: 800;
+  cursor: pointer;
+}
+.install__btn:active { transform: scale(0.97); }
+.install__guide {
+  margin-top: 10px;
+  padding: 14px;
+  border: 2px dashed var(--c-brand);
+  border-radius: var(--radius);
+  background: var(--c-surface-2);
+}
+.install__guide p {
+  font-size: var(--fs-note);
+  font-weight: 700;
+  line-height: 1.7;
+  color: var(--c-ink);
+}
+.install__guide p + p { margin-top: 6px; }
 
 /* ==========================================================================
    Toast
