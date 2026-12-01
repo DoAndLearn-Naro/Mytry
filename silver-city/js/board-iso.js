@@ -425,7 +425,18 @@ export function initBoardIso(ctx) {
     btn.dataset.brow = String(row);
     btn.dataset.bcol = String(col);
     // ★ 熱區 = 中央 76% × 上方 95.5%（到基地線為止）→ 不會搶走鄰格的地面
-    place(btn, box.left + box.imgW * 0.12, box.top + box.imgW * 0.1, box.imgW * 0.76, box.imgW * 0.855, (row + col) * 10 + 2);
+    /* 依建築等級收緊熱區：等級越高建築越高，熱區上緣同步上移，避免前排透明天空攔截後方點擊 */
+    const leftR = 0.16;
+    const topR = cell.level === 1 ? 0.48 : cell.level === 2 ? 0.38 : 0.28;
+    const bottomR = 0.955;
+    place(
+      btn,
+      box.left + box.imgW * leftR,
+      box.top + box.imgW * topR,
+      box.imgW * (1 - leftR * 2),
+      box.imgW * (bottomR - topR),
+      (row + col) * 10 + 2
+    );
     const moving = ctx.getMovingPos && ctx.getMovingPos();
     if (moving && moving.row === row && moving.col === col) btn.classList.add('is-moving');
     // ★ 漂浮包裝層：只有視覺漂浮（熱區完全不動；圖與角標同一節奏 → 接縫不裂）
@@ -433,7 +444,7 @@ export function initBoardIso(ctx) {
     float.className = 'iso-float iso-building__float';
     const img = document.createElement('img');
     Object.assign(img, { className: 'iso-building__img', alt: '', loading: 'lazy', decoding: 'async', draggable: false, src: ctx.getBuildingImagePath(cell.type, cell.level) });
-    Object.assign(img.style, { left: `${-box.imgW * 0.12}px`, top: `${-box.imgW * 0.1}px`, width: `${box.imgW}px`, height: `${box.imgW}px` });
+    Object.assign(img.style, { left: `${-box.imgW * leftR}px`, top: `${-box.imgW * topR}px`, width: `${box.imgW}px`, height: `${box.imgW}px` });
     const emoji = document.createElement('span');
     Object.assign(emoji, { className: 'iso-building__emoji', textContent: ctx.getBuildingEmoji(cell.type, cell.level) });
     img.addEventListener('load', () => { emoji.style.display = 'none'; });

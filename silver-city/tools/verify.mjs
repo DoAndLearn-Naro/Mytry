@@ -12,7 +12,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /* ===== 快取版號單一常數：Service Worker 升版僅需修改此一行 ===== */
-const EXPECTED_CACHE_VERSION = 'silver-city-v21';
+const EXPECTED_CACHE_VERSION = 'silver-city-v22';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
