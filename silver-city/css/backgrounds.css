@@ -101,6 +101,68 @@ body.time-night .iso-backdrop[data-bg="kinmen-sea"]::after {
 }
 
 /* ===== 動效偏好：關閉濾鏡過渡 ===== */
+/* ==========================================================================
+   全幅一體化背景層（#app 全幅覆蓋 ＋ 無框融合版面 ＋ 適老對比保護）
+   -------------------------------------------------------------------------- */
+#app { position: relative; }
+
+/* 內容層置於底圖之上，背景保持透明以露出全幅底圖 */
+#app .main,
+#app .city {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+}
+
+/* 頂部護字：極柔和漸層，無實心底色、無分隔硬線 */
+#app .topbar {
+  background: linear-gradient(180deg, rgba(252, 248, 242, 0.78) 0%, rgba(252, 248, 242, 0.36) 72%, transparent 100%);
+  border-bottom: none;
+  box-shadow: none;
+}
+
+/* 城鎮標題區塊：柔和護字、無硬線 */
+#app .city__head {
+  background: linear-gradient(180deg, rgba(252, 248, 242, 0.62) 0%, rgba(252, 248, 242, 0.22) 72%, transparent 100%);
+  border-bottom: none;
+  box-shadow: none;
+}
+
+/* 鄰居步道：完全融於背景下方 */
+#app .npc-walkway {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+#app .npc-walkway::before {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  opacity: 0;
+}
+
+/* 鄰居姓名：柔白膠囊底，放寬上限，5 個中文字完整顯示不出現省略號 */
+#app .friends.iso-npcs .friend__name {
+  max-width: 8em;
+  width: max-content;
+  white-space: nowrap;
+  overflow: visible;
+  text-overflow: clip;
+  background: rgba(255, 252, 246, 0.78);
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+/* 底部三鍵列：無實心底條、無頂線，鍵面以柔和陰影浮於統一背景上 */
+#app .thumbbar {
+  background: transparent;
+  border-top: none;
+  box-shadow: none;
+}
+#app .thumbbar .thumb {
+  box-shadow: 0 4px 12px rgba(45, 36, 28, 0.14);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .iso-backdrop::after {
     transition: none;

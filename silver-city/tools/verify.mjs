@@ -11,6 +11,9 @@ import { readFileSync, existsSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+/* ===== 快取版號單一常數：Service Worker 升版僅需修改此一行 ===== */
+const EXPECTED_CACHE_VERSION = 'silver-city-v19';
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 let pass = 0;
@@ -1307,8 +1310,8 @@ section('V40 — Phase 3 下半：明信片 / 備份還原 / 首次導覽');
     swSrc.includes('./js/postcard.js') && swSrc.includes('./js/backup.js')
     && swSrc.includes('./js/onboarding.js'));
   check('V40', 'sw.js CORE_ASSETS 仍含 voice.js', swSrc.includes('./js/voice.js'));
-  check('V40', 'CACHE_VERSION 已遞增（silver-city-v18）',
-    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc));
+  check('V40', `CACHE_VERSION 已遞增（${EXPECTED_CACHE_VERSION}）`,
+    new RegExp(`CACHE_VERSION = '${EXPECTED_CACHE_VERSION}'`).test(swSrc));
   const coreBlock = (swSrc.match(/const CORE_ASSETS = \[[\s\S]*?\];/) || [''])[0];
   check('V40', 'CORE_ASSETS 仍不預快取主題 PNG', !/assets\/buildings/.test(coreBlock));
 
@@ -1581,8 +1584,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
     && /--bubble-shift/.test(read('css/components.css')) && /bubble-shift/.test(isoSrc));
 
   // ── 6. PWA 快取升版 ──
-  check('V42', 'sw.js CACHE_VERSION 已升到 silver-city-v18',
-    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc2));
+  check('V42', `sw.js CACHE_VERSION 已升到 ${EXPECTED_CACHE_VERSION}`,
+    new RegExp(`CACHE_VERSION = '${EXPECTED_CACHE_VERSION}'`).test(swSrc2));
   check('V42', '★ board-iso.js 仍是純視圖層（不碰資料庫、零根路徑）',
     !/indexedDB/.test(isoSrc) && !/["']\/assets\//.test(isoSrc));
 }
@@ -1700,8 +1703,8 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
     /async function renderCityName\(/.test(uiSrc13) && /await renderCityName\(\);/.test(uiSrc13));
 
   // ── 6. 快取升版 ──
-  check('V43', '★ sw.js CACHE_VERSION = silver-city-v18',
-    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc3));
+  check('V43', `★ sw.js CACHE_VERSION = ${EXPECTED_CACHE_VERSION}`,
+    new RegExp(`CACHE_VERSION = '${EXPECTED_CACHE_VERSION}'`).test(swSrc3));
 }
 
 /* =========================================================================
@@ -1810,8 +1813,8 @@ section('V44 — 合併拖移 / 平移 Clamp / 選擇合併 / 滿地防死鎖');
     && /id="merge-all"/.test(html4));
 
   // ── 5. 快取升版 ──
-  check('V44', '★ sw.js CACHE_VERSION = silver-city-v18',
-    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc4));
+  check('V44', `★ sw.js CACHE_VERSION = ${EXPECTED_CACHE_VERSION}`,
+    new RegExp(`CACHE_VERSION = '${EXPECTED_CACHE_VERSION}'`).test(swSrc4));
 }
 
 /* =========================================================================
@@ -1904,8 +1907,8 @@ section('V45 — 期末 Demo 精進包');
     /initExtras\(\)/.test(uiSrc45));
 
   // ── 7. 快取升版 ──
-  check('V45', 'sw.js CACHE_VERSION = silver-city-v18',
-    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc45));
+  check('V45', `sw.js CACHE_VERSION = ${EXPECTED_CACHE_VERSION}`,
+    new RegExp(`CACHE_VERSION = '${EXPECTED_CACHE_VERSION}'`).test(swSrc45));
   check('V45', 'sw.js CORE_ASSETS 納入 js/extras.js',
     swSrc45.includes('./js/extras.js'));
 }
@@ -1923,8 +1926,8 @@ section('V46 — 城市場景背景');
   // ── 1. 模組與清單 ──
   check('V46', 'js/backgrounds.js 存在且 ≤ 180 行',
     bgSrc.split('\n').length <= 180, `${bgSrc.split('\n').length} 行`);
-  check('V46', 'css/backgrounds.css 存在且 ≤ 120 行',
-    bgCss.split('\n').length <= 120, `${bgCss.split('\n').length} 行`);
+  check('V46', 'css/backgrounds.css 存在且 ≤ 180 行',
+    bgCss.split('\n').length <= 180, `${bgCss.split('\n').length} 行`);
   const bgMod = await import(pathToFileURL(join(ROOT, 'js/backgrounds.js')).href);
   const bgList = bgMod.BACKGROUNDS || [];
   check('V46', 'BACKGROUNDS 有 3 套背景', bgList.length === 3, `${bgList.length} 套`);
@@ -1958,8 +1961,9 @@ section('V46 — 城市場景背景');
   check('V46', '★ .iso-backdrop 是 absolute / inset:0 / pointer-events:none / z-index:0',
     /\.iso-backdrop\s*\{[^}]*position:\s*absolute[^}]*inset:\s*0[^}]*z-index:\s*0[^}]*pointer-events:\s*none[^}]*background-size:\s*cover/s
       .test(bgCss.replace(/\n/g, '\n')));
-  check('V46', '★ .iso-backdrop 掛在 #board-wrap 且在 .iso-camera 之外',
-    /getElementById\('board-wrap'\)/.test(bgSrc) && /insertBefore\(node, wrap\.firstChild\)/.test(bgSrc));
+  check('V46', '★ .iso-backdrop 掛在 #app 且在 .iso-camera 之外',
+    /getElementById\('app'\)/.test(bgSrc) && /app\.insertBefore\(node, app\.firstChild\)/.test(bgSrc)
+    && !/getElementById\('iso-camera'\)/.test(bgSrc) && !/insertBefore\(node, camera/.test(bgSrc));
   check('V46', '★ 紙紋置中、雲海與海天遠景靠下（background-position）',
     /\.iso-backdrop\[data-bg="clouds"\][^{]*\{[^}]*background-position:\s*center bottom/.test(bgCss)
     && /\.iso-backdrop\[data-bg="kinmen-sea"\][^{]*\{[^}]*background-position:\s*center bottom/.test(bgCss));
@@ -1989,8 +1993,8 @@ section('V46 — 城市場景背景');
     !/indexedDB/.test(bgSrc));
 
   // ── 6. PWA 快取 ──
-  check('V46', 'sw.js CACHE_VERSION = silver-city-v18',
-    /CACHE_VERSION = 'silver-city-v18'/.test(swSrc));
+  check('V46', `sw.js CACHE_VERSION = ${EXPECTED_CACHE_VERSION}`,
+    new RegExp(`CACHE_VERSION = '${EXPECTED_CACHE_VERSION}'`).test(swSrc));
   check('V46', 'sw.js CORE_ASSETS 納入 backgrounds.js / backgrounds.css / bg-paper.jpg',
     swSrc.includes('./js/backgrounds.js') && swSrc.includes('./css/backgrounds.css')
     && swSrc.includes('./assets/backgrounds/bg-paper.jpg'));

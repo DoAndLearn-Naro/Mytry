@@ -2,7 +2,7 @@
  * backgrounds.js — 城市場景背景（螢幕空間底圖 ＋ 極淡時段濾鏡）
  * ---------------------------------------------------------------------------
  * · 三套可解鎖背景：paper（免費）／clouds（600 🪙）／kinmen-sea（1800 🪙）
- * · 底圖容器 `.iso-backdrop` 掛在 `#board-wrap` **最底層**（在 `.iso-camera` 之外）
+ * · 底圖容器 `.iso-backdrop` 掛在 `#app` **最底層**（在 `.iso-camera` 之外）
  *   → 完全不跟隨 2.5D 鏡頭的縮放／拖移，也不影響逆等距點擊命中。
  * · 時段濾鏡：body.time-* → `.iso-backdrop::after` 極淡柔光疊色（paper 恆不套）。
  * · 資料持久化（★ 不更動 DB_VERSION）：meta.profile.background
@@ -42,16 +42,17 @@ export function getBackground(id) {
   return BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
 }
 
-/** 取得／建立螢幕空間底圖容器（#board-wrap 的最底層子節點） */
+/** 取得／建立螢幕空間底圖容器（#app 的最底層子節點） */
 function ensureBackdrop() {
-  const wrap = document.getElementById('board-wrap');
-  if (!wrap) return null;
-  let node = wrap.querySelector('.iso-backdrop');
+  // 全幅一體化：底圖掛載於 #app 最底層，覆蓋整個 App 畫面（自螢幕最頂端延伸至最底端）
+  const app = document.getElementById('app');
+  if (!app) return null;
+  let node = app.querySelector('.iso-backdrop');
   if (!node) {
     node = document.createElement('div');
     node.className = 'iso-backdrop';
     node.setAttribute('aria-hidden', 'true');
-    wrap.insertBefore(node, wrap.firstChild);
+    app.insertBefore(node, app.firstChild);
   }
   return node;
 }
