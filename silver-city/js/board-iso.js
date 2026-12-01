@@ -473,8 +473,10 @@ export function initBoardIso(ctx) {
     // ★ 重繪前清掉過期／失效的指標狀態（不中斷下一次手勢；scale/tx/ty 原樣保留）
     resetInputState();
     const m = isoMetrics(W);
-    boardEl.style.setProperty('--iso-w', `${m.stageW}px`);
-    boardEl.style.setProperty('--iso-h', `${m.stageH}px`);
+    boardEl.style.setProperty('--iso-stage-w', `${m.stageW}px`);
+    boardEl.style.setProperty('--iso-stage-h', `${m.stageH}px`);
+    /* ★ 單格寬度（--iso-w）注入 .iso-stage → 角標／提醒框等比縮放（不受 --font-scale 影響） */
+    stage.style.setProperty('--iso-w', `${m.W}px`);
     const pal = isoPalette(ctx.getThemeId());
     // ★ 搬家模式：棋盤層級也標記（ui.js 會加 is-placing，這裡補 is-moving 保險）
     boardEl.classList.toggle('is-moving', Boolean(ctx.getMovingPos && ctx.getMovingPos()));
