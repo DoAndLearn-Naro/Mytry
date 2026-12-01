@@ -115,15 +115,18 @@ body.time-night .iso-backdrop[data-bg="kinmen-sea"]::after {
 }
 
 /* 頂部護字：極柔和漸層，無實心底色、無分隔硬線 */
-#app .topbar {
+#app .topbar,
+body #app .topbar {
   background: linear-gradient(180deg, rgba(252, 248, 242, 0.78) 0%, rgba(252, 248, 242, 0.36) 72%, transparent 100%);
   border-bottom: none;
   box-shadow: none;
 }
 
 /* 城鎮標題區塊：柔和護字、無硬線 */
-#app .city__head {
-  background: linear-gradient(180deg, rgba(252, 248, 242, 0.62) 0%, rgba(252, 248, 242, 0.22) 72%, transparent 100%);
+/* 頭部標題浮塊改透明：頂部僅留單一道平滑漸層，避免雙重漸層接縫 */
+#app .city__head,
+body #app .city__head {
+  background: transparent;
   border-bottom: none;
   box-shadow: none;
 }
@@ -154,12 +157,18 @@ body.time-night .iso-backdrop[data-bg="kinmen-sea"]::after {
 }
 
 /* 底部三鍵列：無實心底條、無頂線，鍵面以柔和陰影浮於統一背景上 */
-#app .thumbbar {
+/* 提高選擇器特異度（body #app #thumbbar），确保覆蓋 css/city.css 的
+   border-top / box-shadow / 背景色，無論 CSS 載入順序皆不殘留底部陰影線 */
+#app .thumbbar,
+body #thumbbar,
+body #app #thumbbar {
   background: transparent;
   border-top: none;
   box-shadow: none;
 }
-#app .thumbbar .thumb {
+#app .thumbbar .thumb,
+body #thumbbar .thumb,
+body #app #thumbbar .thumb {
   box-shadow: 0 4px 12px rgba(45, 36, 28, 0.14);
 }
 

@@ -12,7 +12,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /* ===== 快取版號單一常數：Service Worker 升版僅需修改此一行 ===== */
-const EXPECTED_CACHE_VERSION = 'silver-city-v20';
+const EXPECTED_CACHE_VERSION = 'silver-city-v21';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1482,8 +1482,8 @@ section('V42 — 2.5D 鏡頭拖移縮放 / 逆等距精準點擊 / NPC 獨立步
   // ── 1. 鏡頭參數 ──
   check('V42', 'CAMERA 參數存在（縮放範圍 / 手機預設 / 12px 防手抖）',
     /CAMERA\s*=\s*\{/.test(isoSrc) && /MIN_SCALE:\s*0\.8/.test(isoSrc)
-    && /MAX_SCALE:\s*3\.2/.test(isoSrc) && /MOBILE_SCALE:\s*1\.6/.test(isoSrc)
-    && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc) && /STEP:\s*0\.3/.test(isoSrc)
+    && /MAX_SCALE:\s*4\.5/.test(isoSrc) && /MOBILE_SCALE:\s*1\.6/.test(isoSrc)
+    && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc) && /STEP:\s*0\.4/.test(isoSrc)
     && /TAP_SLOP:\s*12/.test(isoSrc));
   check('V42', '★ 手機（≤500px）預設 1.60x、桌機 1.15x',
     /MOBILE_MAX_W:\s*500/.test(isoSrc) && /innerWidth\s*<=\s*CAMERA\.MOBILE_MAX_W/.test(isoSrc)
@@ -1662,8 +1662,8 @@ section('V43 — 7×7 土地擴張 / 全幅無邊框 / 縮放升級 / 城鎮自�
 
   // ── 4. 縮放倍率 ──
   check('V43', '★ 縮放範圍 0.80x ～ 3.20x、步進 0.30x',
-    /MIN_SCALE:\s*0\.80/.test(isoSrc3) && /MAX_SCALE:\s*3\.20/.test(isoSrc3)
-    && /STEP:\s*0\.30/.test(isoSrc3));
+    /MIN_SCALE:\s*0\.80/.test(isoSrc3) && /MAX_SCALE:\s*4\.50/.test(isoSrc3)
+    && /STEP:\s*0\.40/.test(isoSrc3));
   check('V43', '★ 手機預設 1.60x、桌機預設 1.15x',
     /MOBILE_SCALE:\s*1\.60/.test(isoSrc3) && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc3));
   check('V43', '★ fitBoard 係數改為 7.15 / 5.25',
@@ -1755,8 +1755,8 @@ section('V44 — 合併拖移 / 平移 Clamp / 選擇合併 / 滿地防死鎖');
     !/contentW > wrapW \? \(contentW - wrapW\) \/ 2 : 0/.test(isoSrc4)
     && !/contentH > wrapH \? \(contentH - wrapH\) \/ 2 : 0/.test(isoSrc4));
   check('V44', '★ 縮放範圍與預設倍率不變（0.80x～3.20x、手機 1.60x、桌機 1.15x）',
-    /MIN_SCALE:\s*0\.80/.test(isoSrc4) && /MAX_SCALE:\s*3\.20/.test(isoSrc4)
-    && /STEP:\s*0\.30/.test(isoSrc4) && /MOBILE_SCALE:\s*1\.60/.test(isoSrc4)
+    /MIN_SCALE:\s*0\.80/.test(isoSrc4) && /MAX_SCALE:\s*4\.50/.test(isoSrc4)
+    && /STEP:\s*0\.40/.test(isoSrc4) && /MOBILE_SCALE:\s*1\.60/.test(isoSrc4)
     && /DESKTOP_SCALE:\s*1\.15/.test(isoSrc4)
     && /cam\.tx = 0; cam\.ty = 0;/.test(isoSrc4));
 

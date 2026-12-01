@@ -4,7 +4,7 @@
  * · ★ 無實體底板：一般瀏覽模式背景完全透明（僅編輯模式才顯示 7×7 菱形對齊框線）
  * · ★ 統一微漂浮：建築圖／等級角標套用同一段 iso-float（4s、delay 0）→ 接縫絕不裂開
  * · ★ 鏡頭（camera）：.iso-camera 以 translate3d + scale 驅動平移與縮放
- *   · 手機（≤500px）預設 1.60x、桌機 1.15x；範圍 0.80x ～ 3.20x（步進 0.30x）
+ *   · 手機（≤500px）預設 1.60x、桌機 1.15x；範圍 0.80x ～ 4.50x（步進 0.30x）
  *   · 單指拖移 / 雙指捏合 / 桌機滾輪；12px 防手抖門檻（累計位移 < 12px = 點擊）
  *   · 點擊一律走「逆等距投影」pixelToIsoCell → 任意縮放／拖移都 100% 精準命中
  * · 幾何：W = 單格寬、H = 0.55W；cx = 中 + (col-row)*W/2；cy = topPad + (row+col+1)*H/2
@@ -29,8 +29,8 @@ export const DEFAULT_BASE_RATIO = 0.86;
 /** ★ 鏡頭（camera）參數：縮放範圍、手機／桌機預設倍率、防手抖門檻 */
 export const CAMERA = {
   MIN_SCALE: 0.80,
-  MAX_SCALE: 3.20,
-  STEP: 0.30,
+  MAX_SCALE: 4.50,
+  STEP: 0.40,
   MOBILE_MAX_W: 500,
   MOBILE_SCALE: 1.60,   // ★ 手機預設 1.60x
   DESKTOP_SCALE: 1.15,  // ★ 桌機預設 1.15x
@@ -190,7 +190,7 @@ export function initBoardIso(ctx) {
    *     → 單邊保留約 **2.25 格**的活動空間（padX / padY）
    *   · hardCap：保底至少留 **1.5 格**寬在視口內 → 整座島絕不會滑出螢幕找不到
    *   · 只做「合法 Clamp」，**不強制鎖死** tx / ty（保留使用者當前的平移）
-   *   （7×7 舞台 × 最高 3.20x 時，四個角落 (0,0)/(0,6)/(6,0)/(6,6) 皆可拖到）
+   *   （7×7 舞台 × 最高 4.50x 時，四個角落 (0,0)/(0,6)/(6,0)/(6,6) 皆可拖到）
    */
   function clampCamera() {
     if (!wrap || !W) return;
